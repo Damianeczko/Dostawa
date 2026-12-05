@@ -1,0 +1,1764 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Trasa Dostaw Pro • Excel &amp; Foto</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS (XLSX / XLS / CSV parser) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- JSZip (Eksport wszystkich zdjęć do paczki ZIP) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans antialiased pb-20 select-none">
+
+  <!-- Ukryte inputy systemowe dla plików i aparatu -->
+  <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" class="hidden">
+  <input type="file" id="jsonFileInput" accept=".json,application/json" class="hidden">
+  <input type="file" id="cameraFileInput" accept="image/*" capture="environment" class="hidden">
+
+  <!-- Sticky Ciemny Nagłówek -->
+  <header class="sticky top-0 z-40 bg-slate-900 text-white shadow-xl border-b border-slate-800">
+    <div class="max-w-xl mx-auto px-3.5 pt-3 pb-3">
+      
+      <!-- Górny wiersz: Tytuł, liczniki i przycisk zarządzania trasą -->
+      <div class="flex items-center justify-between gap-2 mb-2.5">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h1 id="headerRouteTitle" class="text-base font-black tracking-tight text-white truncate">Trasa Dostaw</h1>
+          </div>
+          <p id="headerRouteSubtitle" class="text-[11px] text-slate-400 font-medium truncate mt-0.5">
+            Gotowa do importu Excela (.xlsx / .csv)
+          </p>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span id="progressBadge" class="bg-slate-800 border border-slate-700 text-sky-400 text-xs font-extrabold px-2.5 py-1.5 rounded-full">
+            0 / 0
+          </span>
+          <span id="photoBadge" class="bg-slate-800 border border-slate-700 text-amber-300 text-xs font-extrabold px-2.5 py-1.5 rounded-full">
+            📸 0
+          </span>
+          <button
+            type="button"
+            id="togglePanelBtn"
+            onclick="toggleManagementPanel()"
+            class="bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-xs font-extrabold px-3 py-1.5 rounded-xl shadow transition cursor-pointer flex items-center gap-1"
+          >
+            <span>⚙️</span>
+            <span>Dzień</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Rozwijany panel: Zarządzanie trasą / Dniem / Excel / Eksport -->
+      <div id="managementPanel" class="hidden mb-3 bg-slate-800/95 border border-slate-700 rounded-2xl p-3.5 shadow-inner space-y-3">
+        
+        <!-- Sekcja 1: Wczytywanie danych -->
+        <div>
+          <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">1. Import trasy z arkusza</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onclick="triggerExcelPicker()"
+              class="w-full bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-extrabold py-3 px-3 rounded-xl shadow transition flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span>📂</span>
+              <span>Wczytaj Excel (.xlsx / .csv)</span>
+            </button>
+            <button
+              type="button"
+              onclick="loadSampleRoute()"
+              class="w-full bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-slate-100 text-xs font-bold py-3 px-3 rounded-xl border border-slate-600 transition flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span>📋</span>
+              <span>Wczytaj przykładową trasę</span>
+            </button>
+          </div>
+          
+          <!-- Opcje importu -->
+          <div class="mt-2.5 flex flex-col gap-2 bg-slate-900/60 p-2.5 rounded-xl border border-slate-700/70">
+            <label class="flex items-center justify-between gap-2 cursor-pointer">
+              <span class="text-xs font-semibold text-slate-200">Grupuj powtarzające się adresy (np. 2x lokal)</span>
+              <input type="checkbox" id="optGroupDuplicates" checked onchange="saveSettingsFromUI()" class="w-4 h-4 accent-blue-500 rounded cursor-pointer">
+            </label>
+            <label class="flex items-center justify-between gap-2 cursor-pointer">
+              <span class="text-xs font-semibold text-slate-200">Znak wodny z adresem i godziną na zdjęciu</span>
+              <input type="checkbox" id="optWatermark" checked onchange="saveSettingsFromUI()" class="w-4 h-4 accent-blue-500 rounded cursor-pointer">
+            </label>
+          </div>
+        </div>
+
+        <!-- Sekcja 2: Ustawienia dnia (META i szablon SMS) -->
+        <div class="pt-2 border-t border-slate-700/80 space-y-2">
+          <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">2. Ustawienia dnia i SMS</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label for="metaAddressInput" class="block text-[11px] font-semibold text-slate-400 mb-1">Adres końcowy (META)</label>
+              <input
+                type="text"
+                id="metaAddressInput"
+                value="Jachowicza 7, Tarnobrzeg"
+                onchange="saveSettingsFromUI()"
+                oninput="saveSettingsFromUI()"
+                class="w-full bg-slate-900 border border-slate-700 text-white text-xs font-semibold rounded-xl px-3 py-2 outline-none focus:border-blue-500"
+              >
+            </div>
+            <div>
+              <label for="routeDateInput" class="block text-[11px] font-semibold text-slate-400 mb-1">Data / Nazwa trasy</label>
+              <input
+                type="text"
+                id="routeDateInput"
+                onchange="saveSettingsFromUI()"
+                oninput="saveSettingsFromUI()"
+                class="w-full bg-slate-900 border border-slate-700 text-white text-xs font-semibold rounded-xl px-3 py-2 outline-none focus:border-blue-500"
+              >
+            </div>
+          </div>
+          <div>
+            <label for="smsTemplateInput" class="block text-[11px] font-semibold text-slate-400 mb-1">Treść wiadomości SMS</label>
+            <input
+              type="text"
+              id="smsTemplateInput"
+              value="Dzień dobry, catering został dostarczony. Smacznego!"
+              onchange="saveSettingsFromUI()"
+              oninput="saveSettingsFromUI()"
+              class="w-full bg-slate-900 border border-slate-700 text-white text-xs font-semibold rounded-xl px-3 py-2 outline-none focus:border-blue-500"
+            >
+          </div>
+        </div>
+
+        <!-- Sekcja 3: Zapis dnia i eksport ze zdjęciami -->
+        <div class="pt-2 border-t border-slate-700/80">
+          <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">3. Zapis dnia i archiwizacja zdjęć</p>
+          <div class="grid grid-cols-1 gap-2">
+            <button
+              type="button"
+              onclick="exportHtmlReport()"
+              class="w-full bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-xs font-extrabold py-3 px-3 rounded-xl shadow transition flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span>💾</span>
+              <span>Zapisz dzień (raport HTML ze zdjęciami)</span>
+            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onclick="exportAllPhotosZip()"
+                class="w-full bg-amber-600 hover:bg-amber-500 active:bg-amber-700 text-white text-xs font-extrabold py-2.5 px-2.5 rounded-xl shadow transition flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <span>🗜️</span>
+                <span>Zdjęcia (.zip)</span>
+              </button>
+              <button
+                type="button"
+                onclick="exportJsonBackup()"
+                class="w-full bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-white text-xs font-bold py-2.5 px-2.5 rounded-xl border border-slate-600 transition flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <span>📦</span>
+                <span>Kopia (.json)</span>
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onclick="triggerJsonPicker()"
+                class="w-full bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-slate-200 text-xs font-bold py-2.5 px-2.5 rounded-xl border border-slate-600 transition flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <span>📥</span>
+                <span>Wczytaj (.json)</span>
+              </button>
+              <button
+                type="button"
+                onclick="openResetModal('clear')"
+                class="w-full bg-rose-950/80 hover:bg-rose-900 active:bg-rose-800 text-rose-200 text-xs font-bold py-2.5 px-2.5 rounded-xl border border-rose-800 transition flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <span>🗑️</span>
+                <span>Wyczyść trasę</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Wyszukiwarka na żywo -->
+      <div class="relative flex items-center mb-2.5">
+        <span class="absolute left-3.5 text-slate-400 text-sm pointer-events-none">🔍</span>
+        <input
+          type="text"
+          id="searchInput"
+          placeholder="Szukaj ulicy, miasta, lokalu, kodu, tel., uwagi..."
+          autocomplete="off"
+          class="w-full bg-white text-slate-900 placeholder-slate-400 text-sm font-semibold rounded-xl pl-9 pr-11 py-2.5 outline-none focus:ring-2 focus:ring-blue-500 shadow-inner"
+        >
+        <button
+          type="button"
+          id="clearSearchBtn"
+          onclick="clearSearch()"
+          aria-label="Wyczyść szukanie"
+          class="hidden absolute right-2 w-8 h-8 rounded-lg bg-slate-200 hover:bg-slate-300 active:bg-slate-400 text-slate-700 font-extrabold text-sm flex items-center justify-center transition cursor-pointer"
+        >
+          ✕
+        </button>
+      </div>
+
+      <!-- Szybkie filtry pigułkowe (poziomo przewijane na małych ekranach bez ucinania) -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        <button
+          type="button"
+          id="filter-all"
+          onclick="setFilter('all')"
+          class="px-3 py-1.5 text-xs font-extrabold rounded-full transition bg-blue-600 text-white shadow shrink-0 cursor-pointer"
+        >
+          Wszystkie (0)
+        </button>
+        <button
+          type="button"
+          id="filter-todo"
+          onclick="setFilter('todo')"
+          class="px-3 py-1.5 text-xs font-bold rounded-full transition bg-slate-800 text-slate-300 hover:text-white border border-slate-700 shrink-0 cursor-pointer"
+        >
+          Do zrobienia (0)
+        </button>
+        <button
+          type="button"
+          id="filter-done"
+          onclick="setFilter('done')"
+          class="px-3 py-1.5 text-xs font-bold rounded-full transition bg-slate-800 text-slate-300 hover:text-white border border-slate-700 shrink-0 cursor-pointer"
+        >
+          Dostarczone (0)
+        </button>
+        <button
+          type="button"
+          id="filter-notes"
+          onclick="setFilter('notes')"
+          class="px-3 py-1.5 text-xs font-bold rounded-full transition bg-slate-800 text-slate-300 hover:text-white border border-slate-700 shrink-0 cursor-pointer"
+        >
+          Z kodem/uwagą
+        </button>
+        <button
+          type="button"
+          id="filter-nophoto"
+          onclick="setFilter('nophoto')"
+          class="px-3 py-1.5 text-xs font-bold rounded-full transition bg-slate-800 text-slate-300 hover:text-white border border-slate-700 shrink-0 cursor-pointer"
+        >
+          Brak zdjęcia
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- Główny obszar roboczy -->
+  <main class="max-w-xl mx-auto px-3 pt-3.5">
+
+    <!-- Ekran powitalny, gdy lista jest pusta -->
+    <div id="welcomeEmptyState" class="hidden bg-white rounded-2xl p-6 text-center border border-slate-200 shadow-sm my-3">
+      <div class="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-3 border border-blue-100">
+        📊
+      </div>
+      <h2 class="text-lg font-black text-slate-900">Wczytaj listę dostaw z Excela</h2>
+      <p class="text-xs text-slate-600 mt-1.5 leading-relaxed max-w-sm mx-auto">
+        Wybierz plik <strong>.xlsx</strong>, <strong>.xls</strong> lub <strong>.csv</strong> z adresami. Aplikacja sama rozpozna kolumny (Miasto, Ulica, Budynek, Lokal, Piętro, Telefon, Kod domofonu, Klatka, Notatka).
+      </p>
+      <div class="mt-5 flex flex-col gap-2.5 max-w-xs mx-auto">
+        <button
+          type="button"
+          onclick="triggerExcelPicker()"
+          class="w-full bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-sm font-extrabold py-3.5 px-4 rounded-xl shadow transition flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <span>📂</span>
+          <span>Wczytaj Excel (.xlsx / .csv)</span>
+        </button>
+        <button
+          type="button"
+          onclick="loadSampleRoute()"
+          class="w-full bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-extrabold py-3 px-4 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <span>📋</span>
+          <span>Załaduj przykładową trasę (Tarnobrzeg)</span>
+        </button>
+        <button
+          type="button"
+          onclick="triggerJsonPicker()"
+          class="w-full bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs font-bold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <span>📥</span>
+          <span>Przywróć zapisany dzień (.json)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Komunikat braku wyników wyszukiwania -->
+    <div id="searchEmptyState" class="hidden bg-white rounded-2xl p-7 text-center border border-slate-200 shadow-xs my-3">
+      <div class="text-3xl mb-2">🔎</div>
+      <h2 class="text-base font-extrabold text-slate-800">Brak pasujących adresów</h2>
+      <p class="text-xs text-slate-500 mt-1">Zmień wyszukiwaną frazę lub wyczyść aktywny filtr.</p>
+      <button
+        type="button"
+        onclick="resetSearchAndFilter()"
+        class="mt-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
+      >
+        Pokaż wszystkie punkty
+      </button>
+    </div>
+
+    <!-- Kontener kart dostaw -->
+    <div id="stopsContainer" class="flex flex-col gap-3"></div>
+
+    <!-- Karta META na końcu trasy -->
+    <section id="metaCard" class="hidden mt-4 bg-slate-900 text-white rounded-2xl p-4 shadow-md border-2 border-slate-700">
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap mb-1.5">
+            <span class="bg-sky-500 text-slate-950 text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-lg">
+              🏁 META
+            </span>
+            <span class="bg-slate-800 text-slate-300 text-xs font-bold px-2.5 py-0.5 rounded-lg border border-slate-700">
+              Koniec trasy
+            </span>
+          </div>
+          <h2 id="metaCardTitle" class="text-lg font-black text-white leading-tight break-words">Jachowicza 7, Tarnobrzeg</h2>
+          <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mt-0.5">
+            Punkt docelowy po dostawach
+          </p>
+        </div>
+
+        <a
+          id="metaCardMapLink"
+          href="https://www.google.com/maps/search/?api=1&query=Jachowicza%207%2C%20Tarnobrzeg"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-sm font-extrabold px-4 py-3.5 rounded-xl shadow transition flex items-center justify-center gap-1.5 shrink-0"
+        >
+          <span>🗺️</span>
+          <span>Mapa</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Dolny pasek szybkiego zapisu na koniec dnia -->
+    <div id="bottomActionBar" class="hidden mt-5 bg-white rounded-2xl p-3.5 border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-2.5">
+      <div class="text-center sm:text-left">
+        <p class="text-xs font-extrabold text-slate-800">Zakończyłeś trasę?</p>
+        <p class="text-[11px] text-slate-500">Zapisz plik HTML ze zdjęciami, aby nic nie zginęło.</p>
+      </div>
+      <div class="flex items-center gap-2 w-full sm:w-auto">
+        <button
+          type="button"
+          onclick="exportHtmlReport()"
+          class="flex-1 sm:flex-initial bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs font-extrabold px-4 py-3 rounded-xl shadow transition flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <span>💾</span>
+          <span>Zapisz dzień</span>
+        </button>
+        <button
+          type="button"
+          onclick="openResetModal('progress')"
+          class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold px-3 py-3 rounded-xl transition cursor-pointer"
+        >
+          Reset OK
+        </button>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Toast (powiadomienie w rogu ekranu) -->
+  <div id="toastBanner" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-extrabold px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-2 max-w-[92vw]">
+    <span id="toastIcon">✅</span>
+    <span id="toastText">Zapisano</span>
+  </div>
+
+  <!-- Lightbox (Podgląd pełnoekranowy zdjęcia) -->
+  <div id="photoLightbox" class="hidden fixed inset-0 z-50 bg-slate-950/95 flex flex-col justify-between p-4">
+    <div class="flex items-center justify-between gap-2 text-white">
+      <div class="min-w-0">
+        <h3 id="lightboxTitle" class="text-sm font-extrabold truncate">Podgląd zdjęcia</h3>
+        <p id="lightboxSubtitle" class="text-xs text-slate-400 truncate"></p>
+      </div>
+      <button
+        type="button"
+        onclick="closeLightbox()"
+        class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-base flex items-center justify-center shrink-0 cursor-pointer"
+      >
+        ✕
+      </button>
+    </div>
+
+    <div class="flex-1 flex items-center justify-center my-3 overflow-hidden">
+      <img id="lightboxImg" src="" alt="Dokumentacja dostawy" class="max-h-full max-w-full rounded-xl object-contain shadow-2xl border border-slate-800">
+    </div>
+
+    <div class="grid grid-cols-3 gap-2 max-w-md w-full mx-auto">
+      <button
+        type="button"
+        id="lightboxDownloadBtn"
+        class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold py-3 px-3 rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+      >
+        <span>⬇️</span>
+        <span>Pobierz</span>
+      </button>
+      <button
+        type="button"
+        id="lightboxRetakeBtn"
+        class="bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold py-3 px-3 rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+      >
+        <span>📷</span>
+        <span>Nowe</span>
+      </button>
+      <button
+        type="button"
+        id="lightboxDeleteBtn"
+        class="bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold py-3 px-3 rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+      >
+        <span>🗑️</span>
+        <span>Usuń</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal potwierdzenia (Reset odhaczeń lub Wyczyszczenie całej trasy) -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200">
+      <h3 id="confirmModalTitle" class="text-lg font-black text-slate-900">Potwierdzenie</h3>
+      <p id="confirmModalDesc" class="text-sm text-slate-600 mt-1.5 leading-relaxed"></p>
+      <div class="grid grid-cols-2 gap-2.5 mt-5">
+        <button
+          type="button"
+          onclick="closeResetModal()"
+          class="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm transition cursor-pointer"
+        >
+          Anuluj
+        </button>
+        <button
+          type="button"
+          id="confirmModalActionBtn"
+          class="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow transition cursor-pointer"
+        >
+          Potwierdź
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. KONFIGURACJA BAZY DANYCH INDEXEDDB (TRWAŁE PRZECHOWYWANIE TRASY I ZDJĘĆ)
+    // =========================================================================
+    const DB_NAME = 'CateringKurierProDB';
+    const DB_VERSION = 1;
+    const STORE_STATE = 'appState';
+    const STORE_PHOTOS = 'deliveryPhotos';
+
+    let dbInstance = null;
+
+    function initDatabase() {
+      return new Promise((resolve) => {
+        if (!window.indexedDB) {
+          resolve(null);
+          return;
+        }
+        try {
+          const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+          request.onupgradeneeded = (event) => {
+            const db = event.target.result;
+            if (!db.objectStoreNames.contains(STORE_STATE)) {
+              db.createObjectStore(STORE_STATE, { keyPath: 'key' });
+            }
+            if (!db.objectStoreNames.contains(STORE_PHOTOS)) {
+              db.createObjectStore(STORE_PHOTOS, { keyPath: 'stopId' });
+            }
+          };
+          request.onsuccess = (event) => {
+            dbInstance = event.target.result;
+            resolve(dbInstance);
+          };
+          request.onerror = () => {
+            resolve(null);
+          };
+        } catch (err) {
+          resolve(null);
+        }
+      });
+    }
+
+    function dbPutState(data) {
+      return new Promise((resolve) => {
+        if (!dbInstance) {
+          try {
+            window.localStorage.setItem('catering_pro_fallback_state', JSON.stringify(data));
+          } catch (e) {}
+          resolve();
+          return;
+        }
+        try {
+          const tx = dbInstance.transaction([STORE_STATE], 'readwrite');
+          tx.objectStore(STORE_STATE).put({ key: 'currentDay', ...data });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) {
+          resolve();
+        }
+      });
+    }
+
+    function dbGetState() {
+      return new Promise((resolve) => {
+        if (!dbInstance) {
+          try {
+            const raw = window.localStorage.getItem('catering_pro_fallback_state');
+            resolve(raw ? JSON.parse(raw) : null);
+          } catch (e) {
+            resolve(null);
+          }
+          return;
+        }
+        try {
+          const tx = dbInstance.transaction([STORE_STATE], 'readonly');
+          const req = tx.objectStore(STORE_STATE).get('currentDay');
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    }
+
+    function dbPutPhoto(photoRecord) {
+      return new Promise((resolve) => {
+        if (!dbInstance) {
+          resolve();
+          return;
+        }
+        try {
+          const tx = dbInstance.transaction([STORE_PHOTOS], 'readwrite');
+          tx.objectStore(STORE_PHOTOS).put(photoRecord);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) {
+          resolve();
+        }
+      });
+    }
+
+    function dbDeletePhoto(stopId) {
+      return new Promise((resolve) => {
+        if (!dbInstance) {
+          resolve();
+          return;
+        }
+        try {
+          const tx = dbInstance.transaction([STORE_PHOTOS], 'readwrite');
+          tx.objectStore(STORE_PHOTOS).delete(stopId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) {
+          resolve();
+        }
+      });
+    }
+
+    function dbClearAllPhotos() {
+      return new Promise((resolve) => {
+        if (!dbInstance) {
+          resolve();
+          return;
+        }
+        try {
+          const tx = dbInstance.transaction([STORE_PHOTOS], 'readwrite');
+          tx.objectStore(STORE_PHOTOS).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) {
+          resolve();
+        }
+      });
+    }
+
+    function dbGetAllPhotos() {
+      return new Promise((resolve) => {
+        if (!dbInstance) {
+          resolve([]);
+          return;
+        }
+        try {
+          const tx = dbInstance.transaction([STORE_PHOTOS], 'readonly');
+          const req = tx.objectStore(STORE_PHOTOS).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        } catch (e) {
+          resolve([]);
+        }
+      });
+    }
+
+    // =========================================================================
+    // 2. STAN APLIKACJI I USTAWIENIA
+    // =========================================================================
+    function getTodayFormatted() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    let appData = {
+      routeTitle: `Trasa ${getTodayFormatted()}`,
+      metaAddress: 'Jachowicza 7, Tarnobrzeg',
+      smsTemplate: 'Dzień dobry, catering został dostarczony. Smacznego!',
+      groupDuplicates: true,
+      watermarkEnabled: true,
+      stops: [], // Lista obiektów punktów dostaw
+      deliveredMap: {} // { [stopId]: { time: "16:42", orderSeq: 1 } }
+    };
+
+    // Mapa zdjęć w pamięci RAM dla błyskawicznego renderowania: { [stopId]: { stopId, dataUrl, timestamp, filename } }
+    let photosMap = {};
+
+    let activeFilter = 'all'; // 'all' | 'todo' | 'done' | 'notes' | 'nophoto'
+    let searchQuery = '';
+    let activeCameraStopId = null;
+    let currentLightboxStopId = null;
+    let pendingModalAction = null;
+    let toastTimer = null;
+
+    // Powiadomienie Toast
+    function showToast(message, icon = '✅') {
+      const banner = document.getElementById('toastBanner');
+      document.getElementById('toastText').textContent = message;
+      document.getElementById('toastIcon').textContent = icon;
+      banner.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 3200);
+    }
+
+    // Normalizacja tekstu (usuwanie polskich znaków i zbędnych spacji)
+    function normalizePl(str) {
+      return String(str || '')
+        .toLowerCase()
+        .replace(/ą/g, 'a')
+        .replace(/ć/g, 'c')
+        .replace(/ę/g, 'e')
+        .replace(/ł/g, 'l')
+        .replace(/ń/g, 'n')
+        .replace(/ó/g, 'o')
+        .replace(/ś/g, 's')
+        .replace(/ź/g, 'z')
+        .replace(/ż/g, 'z')
+        .trim();
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function sanitizeFilename(str) {
+      return normalizePl(str)
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 45) || 'adres';
+    }
+
+    function getCurrentTimeHHMM() {
+      const now = new Date();
+      return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function getFullTimestamp() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      return `${d}.${m}.${y} ${hh}:${mm}`;
+    }
+
+    // =========================================================================
+    // 3. INTELIGENTNY PARSER ARKUSZY EXCEL (.XLSX / .XLS / .CSV)
+    // =========================================================================
+    function triggerExcelPicker() {
+      const input = document.getElementById('excelFileInput');
+      input.value = '';
+      input.click();
+    }
+
+    document.getElementById('excelFileInput').addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      if (typeof XLSX === 'undefined') {
+        showToast('Błąd ładowania biblioteki Excel (sprawdź internet)', '⚠️');
+        return;
+      }
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: 'array' });
+        const firstSheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[firstSheetName];
+
+        // Pobranie surowej tablicy wierszy (2D array)
+        const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+        const parsedStops = parseSpreadsheetRows(rows);
+
+        if (parsedStops.length === 0) {
+          showToast('Nie znaleziono poprawnych adresów w pliku', '⚠️');
+          return;
+        }
+
+        // Wyczyść poprzednie zdjęcia i statusy przy nowym imporcie
+        await dbClearAllPhotos();
+        photosMap = {};
+        appData.stops = parsedStops;
+        appData.deliveredMap = {};
+
+        // Ustaw nazwę trasy z nazwy pliku, jeśli użytkownik nie zmienił
+        const cleanFileTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+        if (cleanFileTitle) {
+          appData.routeTitle = `${cleanFileTitle} (${getTodayFormatted()})`;
+          document.getElementById('routeDateInput').value = appData.routeTitle;
+        }
+
+        await persistAppState();
+        document.getElementById('managementPanel').classList.add('hidden');
+        renderApp();
+        showToast(`Wczytano ${parsedStops.length} punktów z pliku!`, '📂');
+      } catch (err) {
+        console.error(err);
+        showToast('Nie udało się odczytać pliku Excel', '❌');
+      }
+    });
+
+    // Dopasowanie nagłówka kolumny do pola logicznego
+    function detectColumnRole(headerText) {
+      const h = normalizePl(headerText);
+      if (!h) return null;
+
+      if (h === 'miasto' || h.includes('miejscowosc') || h === 'city') return 'city';
+      if (h === 'ulica' || h.includes('adres') || h === 'street' || h === 'ul') return 'street';
+      if (h === 'budynek' || h.includes('nr domu') || h.includes('numer domu') || h === 'dom' || h === 'nr') return 'building';
+      if (h === 'lokal' || h.includes('mieszkani') || h.includes('nr lok') || h === 'm') return 'lokal';
+      if (h === 'pietro' || h === 'floor') return 'pietro';
+      if (h === 'klatka' || h.includes('wejscie')) return 'klatka';
+      if (h.includes('domofon') || h.includes('kod') || h === 'pin') return 'domofon';
+      if (h.includes('tel') || h.includes('komork') || h.includes('phone') || h.includes('numer')) return 'phone';
+      if (h.includes('notatk') || h.includes('uwag') || h.includes('komentarz') || h.includes('opis') || h.includes('info')) return 'note';
+      if (h.includes('godz') || h.includes('czas') || h === 'time') return 'time';
+      if (h === 'km' || h.includes('dystans') || h.includes('odleglosc')) return 'km';
+      return null;
+    }
+
+    // Wyciąganie numerów telefonów z komórki (obsługa wielu numerów)
+    function extractPhones(rawCell) {
+      const str = String(rawCell || '').trim();
+      if (!str) return [];
+      const parts = str.split(/[,;/\n|]+/);
+      const phones = [];
+
+      parts.forEach((part) => {
+        const cleaned = part.replace(/[^\d+]/g, '');
+        if (cleaned.length >= 7) {
+          // Jeśli 9 cyfr bez kierunkowego, dodaj +48
+          if (cleaned.length === 9 && !cleaned.startsWith('+')) {
+            phones.push(`+48${cleaned}`);
+          } else if (cleaned.startsWith('48') && cleaned.length === 11) {
+            phones.push(`+${cleaned}`);
+          } else {
+            phones.push(cleaned);
+          }
+        }
+      });
+      return phones;
+    }
+
+    function parseSpreadsheetRows(rows) {
+      if (!Array.isArray(rows) || rows.length === 0) return [];
+
+      // Znajdź wiersz nagłówkowy (w pierwszych 10 wierszach)
+      let headerRowIndex = -1;
+      let colMap = {};
+
+      for (let r = 0; r < Math.min(rows.length, 10); r++) {
+        const row = rows[r];
+        if (!Array.isArray(row)) continue;
+        const tempMap = {};
+        let matchedCount = 0;
+
+        row.forEach((cell, idx) => {
+          const role = detectColumnRole(cell);
+          if (role && tempMap[role] === undefined) {
+            tempMap[role] = idx;
+            matchedCount++;
+          }
+        });
+
+        if (matchedCount >= 2 && (tempMap.street !== undefined || tempMap.city !== undefined || tempMap.phone !== undefined)) {
+          headerRowIndex = r;
+          colMap = tempMap;
+          break;
+        }
+      }
+
+      // Jeśli brak jawnego wiersza nagłówków, przyjmij domyślny układ kolumn z wydruku:
+      // 0: Miasto | 1: Ulica | 2: Budynek | 3: Lokal | 4: Piętro | 5: Telefon | 6: Kod domofon | 7: Klatka | 8: Notatka
+      let startDataRow = headerRowIndex + 1;
+      if (headerRowIndex === -1) {
+        startDataRow = 0;
+        colMap = {
+          city: 0,
+          street: 1,
+          building: 2,
+          lokal: 3,
+          pietro: 4,
+          phone: 5,
+          domofon: 6,
+          klatka: 7,
+          note: 8
+        };
+      }
+
+      const rawItems = [];
+
+      for (let r = startDataRow; r < rows.length; r++) {
+        const row = rows[r];
+        if (!Array.isArray(row)) continue;
+
+        const getVal = (role) => {
+          const idx = colMap[role];
+          if (idx === undefined || row[idx] === undefined || row[idx] === null) return '';
+          return String(row[idx]).trim();
+        };
+
+        const city = getVal('city');
+        const streetPart = getVal('street');
+        const buildingPart = getVal('building');
+        const lokal = getVal('lokal');
+        const pietro = getVal('pietro');
+        const klatka = getVal('klatka');
+        let domofon = getVal('domofon');
+        if (domofon.toLowerCase() === 'undefined' || domofon.toLowerCase() === 'null') {
+          domofon = '';
+        }
+        const note = getVal('note');
+        const time = getVal('time');
+        const km = getVal('km');
+        const phones = extractPhones(getVal('phone'));
+
+        // Pomiń puste wiersze
+        if (!city && !streetPart && !buildingPart && phones.length === 0) continue;
+
+        // Połączenie Ulica + Budynek (unikając duplikatu np. "Jadachy" + "326" -> "Jadachy 326")
+        let fullStreet = streetPart;
+        if (buildingPart) {
+          const normStreet = normalizePl(streetPart);
+          const normBld = normalizePl(buildingPart);
+          if (!normStreet.endsWith(normBld)) {
+            fullStreet = streetPart ? `${streetPart} ${buildingPart}` : buildingPart;
+          }
+        }
+
+        if (!fullStreet && city) {
+          fullStreet = city;
+        }
+
+        const displayCity = city || 'Tarnobrzeg';
+        const mapQuery = `${fullStreet}, ${displayCity}`;
+
+        rawItems.push({
+          city: displayCity,
+          street: fullStreet,
+          lokal,
+          pietro,
+          klatka,
+          domofon,
+          phones,
+          note,
+          time,
+          km,
+          mapQuery,
+          count: 1
+        });
+      }
+
+      // Opcjonalne grupowanie powtarzających się adresów (np. Warszawska 45a 2x lub Sikorskiego 15/48 2x)
+      const shouldGroup = document.getElementById('optGroupDuplicates').checked;
+      let finalItems = [];
+
+      if (shouldGroup) {
+        const groupedMap = new Map();
+        rawItems.forEach((item) => {
+          const key = `${normalizePl(item.city)}|${normalizePl(item.street)}|${normalizePl(item.lokal)}`;
+          if (!groupedMap.has(key)) {
+            groupedMap.set(key, { ...item });
+          } else {
+            const existing = groupedMap.get(key);
+            existing.count += 1;
+            // Scal unikalne numery telefonów
+            item.phones.forEach((p) => {
+              if (!existing.phones.includes(p)) existing.phones.push(p);
+            });
+            // Scal różne uwagi
+            if (item.note && !normalizePl(existing.note).includes(normalizePl(item.note))) {
+              existing.note = existing.note ? `${existing.note} | ${item.note}` : item.note;
+            }
+            // Scal różne kody domofonów
+            if (item.domofon && !normalizePl(existing.domofon).includes(normalizePl(item.domofon))) {
+              existing.domofon = existing.domofon ? `${existing.domofon} / ${item.domofon}` : item.domofon;
+            }
+            if (!existing.klatka && item.klatka) existing.klatka = item.klatka;
+            if (!existing.pietro && item.pietro) existing.pietro = item.pietro;
+          }
+        });
+        finalItems = Array.from(groupedMap.values());
+      } else {
+        finalItems = rawItems;
+      }
+
+      // Nadaj kolejne numery ID (#1, #2, ...)
+      return finalItems.map((item, index) => ({
+        id: index + 1,
+        ...item
+      }));
+    }
+
+    // =========================================================================
+    // 4. DOKUMENTACJA ZDJĘCIOWA (APARAT + KOMPRESJA CANVAS + ZNAK WODNY + IDB)
+    // =========================================================================
+    function triggerCameraForStop(stopId) {
+      activeCameraStopId = stopId;
+      const input = document.getElementById('cameraFileInput');
+      input.value = '';
+      input.click();
+    }
+
+    document.getElementById('cameraFileInput').addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file || activeCameraStopId === null) return;
+
+      const stop = appData.stops.find(s => s.id === activeCameraStopId);
+      if (!stop) return;
+
+      showToast('Przetwarzanie zdjęcia...', '⏳');
+
+      try {
+        const useWatermark = document.getElementById('optWatermark').checked;
+        const timestamp = getFullTimestamp();
+        const timeShort = getCurrentTimeHHMM().replace(':', '-');
+        const addressLabel = `${stop.street}${stop.lokal ? `/${stop.lokal}` : ''}, ${stop.city}`;
+
+        const compressedDataUrl = await compressAndWatermarkImage(file, {
+          watermark: useWatermark,
+          line1: `#${stop.id} • ${addressLabel}`,
+          line2: `Dostawa cateringu • ${timestamp}`
+        });
+
+        const filename = `${String(stop.id).padStart(2, '0')}_${sanitizeFilename(stop.street + (stop.lokal ? '_' + stop.lokal : ''))}_${timeShort}.jpg`;
+
+        const photoRecord = {
+          stopId: stop.id,
+          dataUrl: compressedDataUrl,
+          timestamp,
+          filename
+        };
+
+        photosMap[stop.id] = photoRecord;
+        await dbPutPhoto(photoRecord);
+
+        renderApp();
+        showToast(`Zapisano zdjęcie dla #${stop.id}`, '📸');
+      } catch (err) {
+        console.error(err);
+        showToast('Błąd przetwarzania zdjęcia', '❌');
+      } finally {
+        activeCameraStopId = null;
+      }
+    });
+
+    // Kompresja obrazu do max 1200px (JPEG 0.78) + opcjonalny pasek ze znakiem wodnym
+    function compressAndWatermarkImage(file, options) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const MAX_SIZE = 1200;
+            let width = img.width;
+            let height = img.height;
+
+            if (width > MAX_SIZE || height > MAX_SIZE) {
+              if (width > height) {
+                height = Math.round((height * MAX_SIZE) / width);
+                width = MAX_SIZE;
+              } else {
+                width = Math.round((width * MAX_SIZE) / height);
+                height = MAX_SIZE;
+              }
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+
+            // Rysuj zdjęcie
+            ctx.drawImage(img, 0, 0, width, height);
+
+            // Rysuj czytelny pasek znaku wodnego na dole zdjęcia
+            if (options && options.watermark) {
+              const barHeight = Math.max(54, Math.round(height * 0.075));
+              const fontSizeMain = Math.max(15, Math.round(barHeight * 0.34));
+              const fontSizeSub = Math.max(12, Math.round(barHeight * 0.26));
+
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+              ctx.fillRect(0, height - barHeight, width, barHeight);
+
+              ctx.fillStyle = '#ffffff';
+              ctx.font = `bold ${fontSizeMain}px Inter, -apple-system, sans-serif`;
+              ctx.textBaseline = 'top';
+              ctx.fillText(options.line1 || '', 14, height - barHeight + Math.round(barHeight * 0.14));
+
+              ctx.fillStyle = '#38bdf8';
+              ctx.font = `600 ${fontSizeSub}px Inter, -apple-system, sans-serif`;
+              ctx.fillText(options.line2 || '', 14, height - barHeight + Math.round(barHeight * 0.56));
+            }
+
+            const jpegUrl = canvas.toDataURL('image/jpeg', 0.78);
+            resolve(jpegUrl);
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function deletePhotoForStop(stopId) {
+      delete photosMap[stopId];
+      await dbDeletePhoto(stopId);
+      if (currentLightboxStopId === stopId) {
+        closeLightbox();
+      }
+      renderApp();
+      showToast(`Usunięto zdjęcie z punktu #${stopId}`, '🗑️');
+    }
+
+    function downloadSinglePhoto(stopId) {
+      const photo = photosMap[stopId];
+      if (!photo) return;
+      const a = document.createElement('a');
+      a.href = photo.dataUrl;
+      a.download = photo.filename || `dostawa_${stopId}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('Pobrano zdjęcie na urządzenie', '⬇️');
+    }
+
+    // Lightbox (Podgląd pełnoekranowy)
+    function openLightbox(stopId) {
+      const stop = appData.stops.find(s => s.id === stopId);
+      const photo = photosMap[stopId];
+      if (!stop || !photo) return;
+
+      currentLightboxStopId = stopId;
+      document.getElementById('lightboxTitle').textContent = `#${stop.id} • ${stop.street}${stop.lokal ? '/' + stop.lokal : ''}`;
+      document.getElementById('lightboxSubtitle').textContent = `${stop.city} • Wykonano: ${photo.timestamp}`;
+      document.getElementById('lightboxImg').src = photo.dataUrl;
+
+      document.getElementById('lightboxDownloadBtn').onclick = () => downloadSinglePhoto(stopId);
+      document.getElementById('lightboxRetakeBtn').onclick = () => {
+        closeLightbox();
+        triggerCameraForStop(stopId);
+      };
+      document.getElementById('lightboxDeleteBtn').onclick = () => deletePhotoForStop(stopId);
+
+      document.getElementById('photoLightbox').classList.remove('hidden');
+    }
+
+    function closeLightbox() {
+      document.getElementById('photoLightbox').classList.add('hidden');
+      currentLightboxStopId = null;
+    }
+
+    // =========================================================================
+    // 5. EKSPORT CAŁEGO DNIA (SAMODZIELNY RAPORT HTML, PACZKA ZIP, KOPIA JSON)
+    // =========================================================================
+    function exportHtmlReport() {
+      if (appData.stops.length === 0) {
+        showToast('Brak punktów do wyeksportowania', '⚠️');
+        return;
+      }
+
+      const dateStr = getTodayFormatted();
+      const total = appData.stops.length;
+      const doneCount = Object.keys(appData.deliveredMap).length;
+      const photoCount = Object.keys(photosMap).length;
+
+      const cardsHtml = appData.stops.map((stop) => {
+        const delInfo = appData.deliveredMap[stop.id];
+        const photo = photosMap[stop.id];
+        const statusBadge = delInfo
+          ? `<span style="background:#16a34a;color:#fff;padding:4px 10px;border-radius:8px;font-weight:800;font-size:12px;">✓ DOSTARCZONE (${escapeHtml(delInfo.time)})</span>`
+          : `<span style="background:#e2e8f0;color:#475569;padding:4px 10px;border-radius:8px;font-weight:700;font-size:12px;">NIEODHACZONE</span>`;
+
+        const photoSection = photo
+          ? `<div style="margin-top:12px;">
+               <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">📸 Dokumentacja foto (${escapeHtml(photo.timestamp)}):</div>
+               <img src="${photo.dataUrl}" alt="Foto #${stop.id}" style="max-width:100%;max-height:420px;border-radius:12px;border:1px solid #cbd5e1;display:block;">
+             </div>`
+          : `<div style="margin-top:10px;font-size:12px;color:#94a3b8;font-style:italic;">Brak zdjęcia dla tego punktu</div>`;
+
+        return `
+          <div style="background:${delInfo ? '#f0fdf4' : '#ffffff'};border:2px solid ${delInfo ? '#4ade80' : '#e2e8f0'};border-radius:16px;padding:16px;margin-bottom:14px;page-break-inside:avoid;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <span style="background:#0f172a;color:#fff;padding:3px 9px;border-radius:7px;font-weight:800;font-size:13px;">#${stop.id}</span>
+              ${statusBadge}
+            </div>
+            <div style="font-size:19px;font-weight:900;color:#0f172a;">${escapeHtml(stop.street)}${stop.lokal ? ' / ' + escapeHtml(stop.lokal) : ''}</div>
+            <div style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;margin-top:2px;">${escapeHtml(stop.city)}</div>
+            <div style="margin-top:8px;font-size:13px;color:#334155;">
+              ${stop.pietro ? `<strong>Piętro:</strong> ${escapeHtml(stop.pietro)} &nbsp; ` : ''}
+              ${stop.klatka ? `<strong>Klatka:</strong> ${escapeHtml(stop.klatka)} &nbsp; ` : ''}
+              ${stop.domofon ? `<strong>Domofon:</strong> ${escapeHtml(stop.domofon)} &nbsp; ` : ''}
+              ${stop.phones.length ? `<strong>Tel:</strong> ${escapeHtml(stop.phones.join(', '))}` : ''}
+            </div>
+            ${stop.note ? `<div style="margin-top:8px;background:#fef3c7;border-left:4px solid #f59e0b;padding:8px 10px;border-radius:8px;font-size:13px;color:#78350f;">${escapeHtml(stop.note)}</div>` : ''}
+            ${photoSection}
+          </div>
+        `;
+      }).join('');
+
+      const reportHtml = `<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Raport Dostaw - ${escapeHtml(appData.routeTitle)}</title>
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:16px;">
+  <div style="max-width:680px;margin:0 auto;">
+    <div style="background:#0f172a;color:#fff;padding:20px;border-radius:16px;margin-bottom:16px;">
+      <h1 style="margin:0 0 6px 0;font-size:20px;">Raport Dostaw: ${escapeHtml(appData.routeTitle)}</h1>
+      <p style="margin:0;font-size:13px;color:#94a3b8;">Wygenerowano: ${escapeHtml(getFullTimestamp())} • META: ${escapeHtml(appData.metaAddress)}</p>
+      <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
+        <span style="background:#1e293b;color:#38bdf8;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:800;">Dostarczone: ${doneCount} / ${total}</span>
+        <span style="background:#1e293b;color:#fcd34d;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:800;">Zdjęcia: ${photoCount}</span>
+      </div>
+    </div>
+    ${cardsHtml}
+  </div>
+</body>
+</html>`;
+
+      triggerFileDownload(
+        new Blob([reportHtml], { type: 'text/html;charset=utf-8' }),
+        `raport_dostaw_${dateStr}.html`
+      );
+      showToast('Zapisano raport HTML ze zdjęciami!', '💾');
+    }
+
+    async function exportAllPhotosZip() {
+      const photoEntries = Object.values(photosMap);
+      if (photoEntries.length === 0) {
+        showToast('Brak zrobionych zdjęć do spakowania', '⚠️');
+        return;
+      }
+
+      if (typeof JSZip === 'undefined') {
+        showToast('Błąd ładowania modułu ZIP (sprawdź internet)', '⚠️');
+        return;
+      }
+
+      showToast('Pakowanie zdjęć do pliku ZIP...', '⏳');
+      try {
+        const zip = new JSZip();
+        const folder = zip.folder(`zdjecia_dostaw_${getTodayFormatted()}`);
+
+        photoEntries.forEach((p) => {
+          const base64Data = p.dataUrl.split(',')[1];
+          if (base64Data) {
+            folder.file(p.filename || `punkt_${p.stopId}.jpg`, base64Data, { base64: true });
+          }
+        });
+
+        const blob = await zip.generateAsync({ type: 'blob' });
+        triggerFileDownload(blob, `zdjecia_dostaw_${getTodayFormatted()}.zip`);
+        showToast(`Pobrano paczkę ZIP (${photoEntries.length} zdjęć)`, '🗜️');
+      } catch (err) {
+        console.error(err);
+        showToast('Nie udało się utworzyć archiwum ZIP', '❌');
+      }
+    }
+
+    function exportJsonBackup() {
+      if (appData.stops.length === 0) {
+        showToast('Brak danych do eksportu', '⚠️');
+        return;
+      }
+      const backupPayload = {
+        version: 1,
+        exportedAt: getFullTimestamp(),
+        appData,
+        photosMap
+      };
+      const blob = new Blob([JSON.stringify(backupPayload)], { type: 'application/json;charset=utf-8' });
+      triggerFileDownload(blob, `kopia_trasy_${getTodayFormatted()}.json`);
+      showToast('Zapisano kopię roboczą (.json)', '📦');
+    }
+
+    function triggerJsonPicker() {
+      const input = document.getElementById('jsonFileInput');
+      input.value = '';
+      input.click();
+    }
+
+    document.getElementById('jsonFileInput').addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (!parsed || !parsed.appData || !Array.isArray(parsed.appData.stops)) {
+          showToast('Nieprawidłowy plik kopii JSON', '❌');
+          return;
+        }
+
+        appData = {
+          ...appData,
+          ...parsed.appData
+        };
+
+        await dbClearAllPhotos();
+        photosMap = parsed.photosMap || {};
+        const photoRecords = Object.values(photosMap);
+        for (let i = 0; i < photoRecords.length; i++) {
+          await dbPutPhoto(photoRecords[i]);
+        }
+
+        syncInputsFromState();
+        await persistAppState();
+        document.getElementById('managementPanel').classList.add('hidden');
+        renderApp();
+        showToast(`Przywrócono trasę (${appData.stops.length} pkt, ${photoRecords.length} zdjęć)`, '📥');
+      } catch (err) {
+        console.error(err);
+        showToast('Błąd odczytu pliku JSON', '❌');
+      }
+    });
+
+    function triggerFileDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+
+    // =========================================================================
+    // 6. PRZYKŁADOWA TRASA (TARNOBRZEG I OKOLICE)
+    // =========================================================================
+    async function loadSampleRoute() {
+      const sampleRows = [
+        ['Miasto', 'Ulica', 'Budynek', 'Lokal', 'Piętro', 'Telefon', 'Kod domofon', 'Klatka', 'Notatka'],
+        ['JADACHY', 'Jadachy', '326', '', '', '+48884316974', '', '', 'Prośba o zawieszenie cateringu na ogrodzeniu na posesji trzy psiaki :)'],
+        ['CHMIELÓW', 'Siarkowa', '19', '', '', '+48695223850', '', '', 'Proszę powiesić na ogrodzeniu (na furtce od wewnętrznej strony)'],
+        ['Tarnobrzeg', 'Chemiczna', '8', '', '', '+48601051559', '', '', ''],
+        ['Tarnobrzeg', 'Koniczynki', '12', '', '', '+48692953568', '', '', 'Prośba do kuriera o niewjeżdżanie na trawnik przy dostawie cateringu.'],
+        ['Tarnobrzeg', 'Wianek', '6', '13', '2', '+48780153920', '13 [klucz] 8654', '', 'Klientka o dostawę wyłącznie do rąk własnych, pukać i dzwonić.'],
+        ['Tarnobrzeg', 'Wyspiańskiego', '18a', '6', '', '+48503021061', '2945', '', 'Zostawić pod nr. 6, kod: 2945. Prośba o krótkie naciśnięcie dzwonka.'],
+        ['Tarnobrzeg', 'Dekutowskiego', '12', '61', '', '+48733200291', '', '', 'Zadzwonić domofonem 3 razy, wysłać smsa przy dostanie.'],
+        ['Tarnobrzeg', 'św. Barbary', '23', '13', '3', '+48531826004', '', '', ''],
+        ['TARNOBRZEG', 'Marii Dąbrowskiej', '3', '40', '4', '+48515072296', 'Kluczyk 420304', '', ''],
+        ['Tarnobrzeg', 'Sztygarów', '38', '', '', '+48501267441', '', '', ''],
+        ['Tarnobrzeg', 'Wiejska', '9', '', '', '+48696644122', '', 'Szeregówka', 'Proszę postawić za bramką lub na, nie dzwonić'],
+        ['Tarnobrzeg', 'Zakrzowska', '58D', '', '', '+48509831963', '', '', ''],
+        ['TARNOBRZEG', 'Jaśminowa', '18 B', '', '', '+48721168156', '', '', ''],
+        ['TARNOBRZEG', 'Warszawska', '45a', '', '', '+48661553850', '', '', ''],
+        ['TARNOBRZEG', 'Warszawska', '45a', '', '', '+48661553850', '', '', ''],
+        ['Tarnobrzeg', 'Warszawska', '87', '', '', '+48695998435', '', '', 'Przełożyć przez bramę tak, aby paczka znajdowała się na kostce (kradzieże)'],
+        ['Tarnobrzeg', 'Sikorskiego', '15', '48', '7', '+48609799598', '48/ 2935', '', 'Zostawić na wycieraczce'],
+        ['TARNOBRZEG', 'Sikorskiego', '15', '48', '7', '+48531485508', '48-2935', '2', ''],
+        ['Tarnobrzeg', 'Sienkiewicza', '63', '19', '5', '+48509811447', '19 [klucz] 5854', '', ''],
+        ['Tarnobrzeg', 'Żeromskiego', '5', '', '', '+48604152696', '', '', 'Od strony ul. Wyszyńskiego, położyć za murkiem na ziemi (kradzieże)'],
+        ['Tarnobrzeg', 'Sandomierska', '15a', '', '', '+48609578298', '', '', '']
+      ];
+
+      await dbClearAllPhotos();
+      photosMap = {};
+      appData.stops = parseSpreadsheetRows(sampleRows);
+      appData.deliveredMap = {};
+      appData.routeTitle = `Trasa Przykładowa (${getTodayFormatted()})`;
+      syncInputsFromState();
+      await persistAppState();
+      document.getElementById('managementPanel').classList.add('hidden');
+      renderApp();
+      showToast(`Załadowano przykładową trasę (${appData.stops.length} pkt)`, '📋');
+    }
+
+    // =========================================================================
+    // 7. LOGIKA INTERFEJSU, FILTRÓW I ODHACZANIA PUNKTÓW
+    // =========================================================================
+    function toggleManagementPanel() {
+      const panel = document.getElementById('managementPanel');
+      panel.classList.toggle('hidden');
+    }
+
+    function syncInputsFromState() {
+      document.getElementById('metaAddressInput').value = appData.metaAddress || 'Jachowicza 7, Tarnobrzeg';
+      document.getElementById('routeDateInput').value = appData.routeTitle || `Trasa ${getTodayFormatted()}`;
+      document.getElementById('smsTemplateInput').value = appData.smsTemplate || 'Dzień dobry, catering został dostarczony. Smacznego!';
+      document.getElementById('optGroupDuplicates').checked = appData.groupDuplicates !== false;
+      document.getElementById('optWatermark').checked = appData.watermarkEnabled !== false;
+    }
+
+    async function saveSettingsFromUI() {
+      appData.metaAddress = document.getElementById('metaAddressInput').value.trim() || 'Jachowicza 7, Tarnobrzeg';
+      appData.routeTitle = document.getElementById('routeDateInput').value.trim() || `Trasa ${getTodayFormatted()}`;
+      appData.smsTemplate = document.getElementById('smsTemplateInput').value;
+      appData.groupDuplicates = document.getElementById('optGroupDuplicates').checked;
+      appData.watermarkEnabled = document.getElementById('optWatermark').checked;
+      await persistAppState();
+      renderApp();
+    }
+
+    async function persistAppState() {
+      await dbPutState(appData);
+    }
+
+    async function toggleStopDelivered(stopId) {
+      if (appData.deliveredMap[stopId]) {
+        delete appData.deliveredMap[stopId];
+      } else {
+        const existingSeqs = Object.values(appData.deliveredMap).map(x => x.orderSeq || 0);
+        const nextSeq = existingSeqs.length > 0 ? Math.max(...existingSeqs) + 1 : 1;
+        appData.deliveredMap[stopId] = {
+          time: getCurrentTimeHHMM(),
+          orderSeq: nextSeq
+        };
+      }
+      await persistAppState();
+      renderApp();
+    }
+
+    function setFilter(filterKey) {
+      activeFilter = filterKey;
+      renderApp();
+    }
+
+    function clearSearch() {
+      const input = document.getElementById('searchInput');
+      input.value = '';
+      searchQuery = '';
+      renderApp();
+      input.focus();
+    }
+
+    function resetSearchAndFilter() {
+      const input = document.getElementById('searchInput');
+      input.value = '';
+      searchQuery = '';
+      activeFilter = 'all';
+      renderApp();
+    }
+
+    // Modal potwierdzenia resetu / wyczyszczenia
+    function openResetModal(mode) {
+      pendingModalAction = mode;
+      const titleEl = document.getElementById('confirmModalTitle');
+      const descEl = document.getElementById('confirmModalDesc');
+      const btnEl = document.getElementById('confirmModalActionBtn');
+
+      if (mode === 'clear') {
+        titleEl.textContent = 'Wyczyścić całą trasę i zdjęcia?';
+        descEl.textContent = 'Usuniesz obecną listę adresów oraz wszystkie zapisane w przeglądarce zdjęcia z tego dnia.';
+        btnEl.textContent = 'Wyczyść wszystko';
+      } else {
+        titleEl.textContent = 'Zresetować odhaczone punkty?';
+        descEl.textContent = 'Wszystkie adresy wrócą na swoje pierwotne miejsca (zdjęcia pozostaną zachowane).';
+        btnEl.textContent = 'Resetuj OK';
+      }
+
+      btnEl.onclick = async () => {
+        if (pendingModalAction === 'clear') {
+          await dbClearAllPhotos();
+          photosMap = {};
+          appData.stops = [];
+          appData.deliveredMap = {};
+          await persistAppState();
+          closeResetModal();
+          renderApp();
+          showToast('Wyczyszczono trasę i zdjęcia', '🗑️');
+        } else {
+          appData.deliveredMap = {};
+          await persistAppState();
+          closeResetModal();
+          renderApp();
+          showToast('Zresetowano statusy dostarczenia', '🔄');
+        }
+      };
+
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeResetModal() {
+      document.getElementById('confirmModal').classList.add('hidden');
+      pendingModalAction = null;
+    }
+
+    function formatPhoneDisplay(rawPhone) {
+      const digits = rawPhone.replace(/\D/g, '');
+      if (digits.length === 11 && digits.startsWith('48')) {
+        const local = digits.slice(2);
+        return `+48 ${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6, 9)}`;
+      }
+      return rawPhone;
+    }
+
+    function matchesSearch(stop, rawQ, normQ) {
+      if (!rawQ) return true;
+      const phonesNoPrefix = stop.phones.map(p => p.replace('+48', '')).join(' ');
+      const haystack = [
+        `#${stop.id}`,
+        stop.id,
+        stop.street,
+        stop.city,
+        stop.lokal,
+        stop.pietro,
+        stop.klatka,
+        stop.domofon,
+        stop.phones.join(' '),
+        phonesNoPrefix,
+        stop.note
+      ].join(' ');
+
+      return haystack.toLowerCase().includes(rawQ) || normalizePl(haystack).includes(normQ);
+    }
+
+    function renderApp() {
+      const total = appData.stops.length;
+      const doneIds = Object.keys(appData.deliveredMap).map(Number);
+      const doneCount = doneIds.filter(id => appData.stops.some(s => s.id === id)).length;
+      const todoCount = total - doneCount;
+      const photoCount = Object.keys(photosMap).filter(id => appData.stops.some(s => s.id === Number(id))).length;
+
+      // Nagłówek
+      document.getElementById('headerRouteTitle').textContent = appData.routeTitle || 'Trasa Dostaw';
+      document.getElementById('headerRouteSubtitle').textContent = total > 0
+        ? `META: ${appData.metaAddress}`
+        : 'Kliknij „Dzień” lub wczytaj plik Excel (.xlsx / .csv)';
+      document.getElementById('progressBadge').textContent = `${doneCount} / ${total}`;
+      document.getElementById('photoBadge').textContent = `📸 ${photoCount}`;
+
+      // Aktualizacja pigułek filtrów
+      document.getElementById('filter-all').textContent = `Wszystkie (${total})`;
+      document.getElementById('filter-todo').textContent = `Do zrobienia (${todoCount})`;
+      document.getElementById('filter-done').textContent = `Dostarczone (${doneCount})`;
+
+      const filterKeys = ['all', 'todo', 'done', 'notes', 'nophoto'];
+      filterKeys.forEach((key) => {
+        const btn = document.getElementById(`filter-${key}`);
+        if (key === activeFilter) {
+          btn.className = 'px-3 py-1.5 text-xs font-extrabold rounded-full transition bg-blue-600 text-white shadow shrink-0 cursor-pointer';
+        } else {
+          btn.className = 'px-3 py-1.5 text-xs font-bold rounded-full transition bg-slate-800 text-slate-300 hover:text-white border border-slate-700 shrink-0 cursor-pointer';
+        }
+      });
+
+      // Przycisk czyszczenia szukania
+      const clearBtn = document.getElementById('clearSearchBtn');
+      if (searchQuery.length > 0) {
+        clearBtn.classList.remove('hidden');
+      } else {
+        clearBtn.classList.add('hidden');
+      }
+
+      // Meta karta
+      document.getElementById('metaCardTitle').textContent = appData.metaAddress;
+      document.getElementById('metaCardMapLink').href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(appData.metaAddress)}`;
+
+      const welcomeEmpty = document.getElementById('welcomeEmptyState');
+      const searchEmpty = document.getElementById('searchEmptyState');
+      const container = document.getElementById('stopsContainer');
+      const metaCard = document.getElementById('metaCard');
+      const bottomBar = document.getElementById('bottomActionBar');
+
+      if (total === 0) {
+        container.innerHTML = '';
+        welcomeEmpty.classList.remove('hidden');
+        searchEmpty.classList.add('hidden');
+        metaCard.classList.add('hidden');
+        bottomBar.classList.add('hidden');
+        return;
+      }
+
+      welcomeEmpty.classList.add('hidden');
+      metaCard.classList.remove('hidden');
+      bottomBar.classList.remove('hidden');
+
+      // Podział na nieodwiedzone (pierwotna kolejność) i dostarczone (na dole wg kolejności odhaczenia)
+      const pendingStops = appData.stops.filter(s => !appData.deliveredMap[s.id]);
+      const completedStops = appData.stops
+        .filter(s => Boolean(appData.deliveredMap[s.id]))
+        .sort((a, b) => (appData.deliveredMap[a.id].orderSeq || 0) - (appData.deliveredMap[b.id].orderSeq || 0));
+
+      let orderedStops = [...pendingStops, ...completedStops];
+
+      if (activeFilter === 'todo') {
+        orderedStops = pendingStops;
+      } else if (activeFilter === 'done') {
+        orderedStops = completedStops;
+      } else if (activeFilter === 'notes') {
+        orderedStops = orderedStops.filter(s => Boolean((s.note && s.note.trim()) || (s.domofon && s.domofon.trim())));
+      } else if (activeFilter === 'nophoto') {
+        orderedStops = orderedStops.filter(s => !photosMap[s.id]);
+      }
+
+      const rawQ = searchQuery.trim().toLowerCase();
+      const normQ = normalizePl(rawQ);
+      const visibleStops = orderedStops.filter(s => matchesSearch(s, rawQ, normQ));
+
+      if (visibleStops.length === 0) {
+        container.innerHTML = '';
+        searchEmpty.classList.remove('hidden');
+        return;
+      }
+
+      searchEmpty.classList.add('hidden');
+
+      const encodedSmsBody = encodeURIComponent(appData.smsTemplate || 'Dzień dobry, catering został dostarczony. Smacznego!');
+
+      container.innerHTML = visibleStops.map((stop) => {
+        const deliveredInfo = appData.deliveredMap[stop.id];
+        const isDone = Boolean(deliveredInfo);
+        const photo = photosMap[stop.id];
+        const hasPhoto = Boolean(photo);
+
+        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stop.mapQuery)}`;
+
+        // Plakietki
+        const badges = [];
+        if (stop.lokal) {
+          badges.push(`<span class="bg-slate-100 text-slate-800 text-xs font-bold px-2.5 py-1 rounded-lg border border-slate-200">Lokal: ${escapeHtml(stop.lokal)}</span>`);
+        }
+        if (stop.pietro) {
+          badges.push(`<span class="bg-slate-100 text-slate-800 text-xs font-bold px-2.5 py-1 rounded-lg border border-slate-200">Piętro: ${escapeHtml(stop.pietro)}</span>`);
+        }
+        if (stop.klatka) {
+          badges.push(`<span class="bg-slate-100 text-slate-800 text-xs font-bold px-2.5 py-1 rounded-lg border border-slate-200">Klatka: ${escapeHtml(stop.klatka)}</span>`);
+        }
+        if (stop.domofon) {
+          badges.push(`<span class="bg-blue-50 text-blue-800 text-xs font-extrabold px-2.5 py-1 rounded-lg border border-blue-200">🔑 Domofon: ${escapeHtml(stop.domofon)}</span>`);
+        }
+        if (stop.count && stop.count > 1) {
+          badges.push(`<span class="bg-rose-100 text-rose-800 text-xs font-extrabold px-2.5 py-1 rounded-lg border border-rose-200">${stop.count}x na liście</span>`);
+        }
+        if (hasPhoto) {
+          badges.push(`<span class="bg-amber-100 text-amber-900 text-xs font-extrabold px-2.5 py-1 rounded-lg border border-amber-300">📸 Foto OK</span>`);
+        }
+
+        // Przyciski Tel + SMS dla każdego numeru
+        const phoneButtons = stop.phones.map((phone, idx) => {
+          const formatted = formatPhoneDisplay(phone);
+          const suffix = stop.phones.length > 1 ? ` (${idx + 1})` : '';
+          const smsUrl = `sms:${phone}&body=${encodedSmsBody}`;
+          return `
+            <a
+              href="tel:${phone}"
+              class="flex-1 min-w-[148px] bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-extrabold py-3 px-3 rounded-xl shadow-xs transition flex items-center justify-center gap-1.5"
+            >
+              <span>📞</span>
+              <span>Tel${suffix}: ${escapeHtml(formatted)}</span>
+            </a>
+            <a
+              href="${smsUrl}"
+              class="bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white text-xs font-extrabold py-3 px-3 rounded-xl shadow-xs transition flex items-center justify-center gap-1 shrink-0"
+            >
+              <span>💬</span>
+              <span>SMS${suffix}</span>
+            </a>
+          `;
+        }).join('');
+
+        // Sekcja miniatury zdjęcia po wykonaniu
+        const photoPreviewHtml = hasPhoto ? `
+          <div class="mt-2.5 bg-white/90 border border-slate-200 rounded-xl p-2 flex items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onclick="openLightbox(${stop.id})"
+              class="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
+            >
+              <img
+                src="${photo.dataUrl}"
+                alt="Miniatura #${stop.id}"
+                class="w-14 h-14 rounded-lg object-cover border border-slate-300 shrink-0 group-hover:opacity-90"
+              >
+              <div class="min-w-0">
+                <p class="text-xs font-extrabold text-slate-900 truncate">Zdjęcie dostawy</p>
+                <p class="text-[11px] font-medium text-slate-500 truncate">${escapeHtml(photo.timestamp)}</p>
+                <p class="text-[11px] font-bold text-blue-600 mt-0.5">Kliknij, aby powiększyć</p>
+              </div>
+            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onclick="downloadSinglePhoto(${stop.id})"
+                title="Pobierz zdjęcie"
+                class="w-9 h-9 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-sm flex items-center justify-center cursor-pointer"
+              >
+                ⬇️
+              </button>
+              <button
+                type="button"
+                onclick="deletePhotoForStop(${stop.id})"
+                title="Usuń zdjęcie"
+                class="w-9 h-9 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-sm flex items-center justify-center cursor-pointer"
+              >
+                🗑️
+              </button>
+            </div>
+          </div>
+        ` : '';
+
+        const cardClasses = isDone
+          ? 'bg-[#dcfce7] border-2 border-[#16a34a] rounded-2xl p-3.5 shadow-xs transition-all duration-200'
+          : 'bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs transition-all duration-200';
+
+        const titleClasses = isDone
+          ? 'text-lg font-black text-emerald-950 line-through decoration-emerald-700 decoration-2 mt-2 leading-snug'
+          : 'text-lg font-black text-slate-900 mt-2 leading-snug';
+
+        const timeKmChip = (stop.time || stop.km)
+          ? `<span class="bg-slate-100 text-slate-700 text-xs font-bold px-2.5 py-1 rounded-lg">${escapeHtml([stop.time, stop.km].filter(Boolean).join(' • '))}</span>`
+          : '';
+
+        return `
+          <article class="${cardClasses}">
+            <!-- Górny wiersz: numer, czas, status i checkbox OK -->
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center flex-wrap gap-1.5">
+                <span class="bg-slate-900 text-white text-xs font-black px-2.5 py-1 rounded-lg">#${stop.id}</span>
+                ${timeKmChip}
+                ${isDone ? `<span class="bg-[#16a34a] text-white text-[11px] font-black px-2.5 py-1 rounded-lg tracking-wide">✓ DOSTARCZONE ${escapeHtml(deliveredInfo.time)}</span>` : ''}
+              </div>
+
+              <label class="flex items-center gap-2 cursor-pointer bg-white px-3.5 py-2 rounded-xl border-2 ${isDone ? 'border-[#16a34a] bg-emerald-50' : 'border-slate-300'} shadow-2xs shrink-0 active:scale-95 transition">
+                <input
+                  type="checkbox"
+                  ${isDone ? 'checked' : ''}
+                  onchange="toggleStopDelivered(${stop.id})"
+                  class="w-5 h-5 accent-[#16a34a] rounded cursor-pointer"
+                >
+                <span class="text-xs font-black ${isDone ? 'text-[#16a34a]' : 'text-slate-800'}">OK</span>
+              </label>
+            </div>
+
+            <!-- Główny adres i miejscowość -->
+            <h2 class="${titleClasses}">
+              ${escapeHtml(stop.street)}${stop.lokal ? ` / ${escapeHtml(stop.lokal)}` : ''}
+            </h2>
+            <p class="text-xs font-extrabold uppercase tracking-wider ${isDone ? 'text-emerald-800' : 'text-slate-500'} mt-0.5">
+              ${escapeHtml(stop.city)}
+            </p>
+
+            <!-- Plakietki -->
+            ${badges.length > 0 ? `<div class="flex flex-wrap gap-1.5 mt-2.5">${badges.join('')}</div>` : ''}
+
+            <!-- Uwagi klienta -->
+            ${stop.note ? `
+              <div class="mt-2.5 bg-amber-50 border border-amber-300 border-l-4 border-l-amber-500 text-amber-950 text-xs font-semibold leading-relaxed p-2.5 rounded-xl">
+                ${escapeHtml(stop.note)}
+              </div>
+            ` : ''}
+
+            <!-- Miniatura zrobionego zdjęcia -->
+            ${photoPreviewHtml}
+
+            <!-- Przyciski akcji pod kciuk: Mapa, Zdjęcie, Tel, SMS -->
+            <div class="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t ${isDone ? 'border-emerald-300/70' : 'border-slate-100'}">
+              <a
+                href="${mapsUrl}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs font-extrabold py-3 px-3.5 rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <span>🗺️</span>
+                <span>Mapa</span>
+              </a>
+
+              <button
+                type="button"
+                onclick="triggerCameraForStop(${stop.id})"
+                class="${hasPhoto ? 'bg-amber-600 hover:bg-amber-700 active:bg-amber-800' : 'bg-slate-800 hover:bg-slate-700 active:bg-slate-900'} text-white text-xs font-extrabold py-3 px-3.5 rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <span>📷</span>
+                <span>${hasPhoto ? 'Nowe foto' : 'Zdjęcie'}</span>
+              </button>
+
+              ${phoneButtons}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    // Nasłuchiwanie wyszukiwarki
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      renderApp();
+    });
+
+    // =========================================================================
+    // 8. INICJALIZACJA APLIKACJI PO ZAŁADOWANIU STRONY
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', async () => {
+      await initDatabase();
+      const savedState = await dbGetState();
+
+      if (savedState && Array.isArray(savedState.stops)) {
+        appData = {
+          ...appData,
+          ...savedState
+        };
+        const storedPhotos = await dbGetAllPhotos();
+        storedPhotos.forEach((p) => {
+          photosMap[p.stopId] = p;
+        });
+      }
+
+      syncInputsFromState();
+      renderApp();
+    });
+  </script>
+</body>
+</html>
