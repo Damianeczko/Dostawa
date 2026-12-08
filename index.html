@@ -438,6 +438,16 @@
       opacity: 0.88;
     }
 
+    .card.drop-target-before {
+      border-top: 3px solid var(--accent);
+      box-shadow: 0 -6px 18px rgba(56, 189, 248, 0.25);
+    }
+
+    .card.drop-target-after {
+      border-bottom: 3px solid var(--accent);
+      box-shadow: 0 6px 18px rgba(56, 189, 248, 0.25);
+    }
+
     .card.dragging {
       opacity: 0.96;
       transform: scale(1.02);
@@ -1325,7 +1335,6 @@
     function attachDragHandlers(handleEl, cardEl, itemId) {
       let isDragging = false;
       let pointerIdActive = null;
-      let startClientY = 0;
       let currentClientY = 0;
       let cardOffsetFromPointerY = 0;
       let cardWidth = 0;
@@ -1333,7 +1342,8 @@
       let ghostEl = null;
       let autoScrollTimer = null;
       let scrollVelocity = 0;
-      let lastSwapAt = 0;
+      let hoverTargetIdx = -1;
+      let hoverSide = 'before'; // 'before' | 'after'
 
       const clearAutoScroll = () => {
         scrollVelocity = 0;
@@ -1343,56 +1353,92 @@
         }
       };
 
+      const clearDropIndicators = () => {
+        document.querySelectorAll('.card.drop-target-before, .card.drop-target-after').forEach(el => {
+          el.classList.remove('drop-target-before', 'drop-target-after');
+        });
+      };
+
       const updateGhostPosition = () => {
         if (!ghostEl) return;
         const topPx = currentClientY + cardOffsetFromPointerY;
         ghostEl.style.top = `${topPx}px`;
       };
 
-      const performLiveReorderCheck = () => {
-        if (!isDragging || !ghostEl) return;
-        const now = performance.now();
-        if (now - lastSwapAt < 70) return;
-
+      const computeDropSlot = () => {
         const currentIdx = state.items.findIndex(x => x.id === itemId);
-        if (currentIdx === -1) return;
+        if (currentIdx === -1 || !ghostEl) return { targetIdx: -1, side: 'before', cardEl: null };
 
         const ghostRect = ghostEl.getBoundingClientRect();
         const ghostCenterY = ghostRect.top + ghostRect.height * 0.5;
 
-        const candidateCards = Array.from(document.querySelectorAll('.card[data-id]')).filter(
-          el => el.getAttribute('data-id') !== itemId
-        );
+        const candidateCards = Array.from(document.querySelectorAll('.card[data-id]'))
+          .filter(el => el.getAttribute('data-id') !== itemId)
+          .map(el => {
+            const idx = state.items.findIndex(x => x.id === el.getAttribute('data-id'));
+            const rect = el.getBoundingClientRect();
+            return { el, idx, rect, midY: rect.top + rect.height * 0.5 };
+          })
+          .filter(x => x.idx !== -1 && x.rect.height > 0)
+          .sort((a, b) => a.rect.top - b.rect.top);
 
-        let bestTargetIdx = -1;
+        if (candidateCards.length === 0) {
+          return { targetIdx: -1, side: 'before', cardEl: null };
+        }
 
-        for (const other of candidateCards) {
-          const otherId = other.getAttribute('data-id');
-          const otherIdx = state.items.findIndex(x => x.id === otherId);
-          if (otherIdx === -1) continue;
-
-          const rect = other.getBoundingClientRect();
-          if (currentIdx < otherIdx) {
-            const reachedDown = currentClientY >= rect.top + rect.height * 0.25 || ghostCenterY >= rect.top + rect.height * 0.35;
-            if (reachedDown && (bestTargetIdx === -1 || otherIdx > bestTargetIdx)) {
-              bestTargetIdx = otherIdx;
-            }
-          } else if (currentIdx > otherIdx) {
-            const reachedUp = currentClientY <= rect.bottom - rect.height * 0.25 || ghostCenterY <= rect.bottom - rect.height * 0.35;
-            if (reachedUp && (bestTargetIdx === -1 || otherIdx < bestTargetIdx)) {
-              bestTargetIdx = otherIdx;
-            }
+        for (const c of candidateCards) {
+          if (ghostCenterY >= c.rect.top && ghostCenterY <= c.rect.bottom) {
+            const side = ghostCenterY < c.midY ? 'before' : 'after';
+            return { targetIdx: c.idx, side, cardEl: c.el };
           }
         }
 
-        if (bestTargetIdx !== -1 && bestTargetIdx !== currentIdx) {
-          const [moved] = state.items.splice(currentIdx, 1);
-          state.items.splice(bestTargetIdx, 0, moved);
-          lastSwapAt = now;
-          render(itemId);
-          const badge = ghostEl.querySelector('[data-ghost-pos]');
-          if (badge) badge.textContent = `#${bestTargetIdx + 1}`;
-          if (navigator.vibrate) navigator.vibrate(10);
+        const first = candidateCards[0];
+        if (ghostCenterY < first.rect.top) {
+          return { targetIdx: first.idx, side: 'before', cardEl: first.el };
+        }
+        const last = candidateCards[candidateCards.length - 1];
+        if (ghostCenterY > last.rect.bottom) {
+          return { targetIdx: last.idx, side: 'after', cardEl: last.el };
+        }
+
+        for (let i = 0; i < candidateCards.length - 1; i++) {
+          const prev = candidateCards[i];
+          const next = candidateCards[i + 1];
+          if (ghostCenterY > prev.rect.bottom && ghostCenterY < next.rect.top) {
+            return { targetIdx: next.idx, side: 'before', cardEl: next.el };
+          }
+        }
+
+        return { targetIdx: -1, side: 'before', cardEl: null };
+      };
+
+      const slotToInsertIndex = (currentIdx, targetIdx, side) => {
+        if (targetIdx === -1) return -1;
+        let insertAt = side === 'after' ? targetIdx + 1 : targetIdx;
+        if (currentIdx < insertAt) {
+          insertAt -= 1;
+        }
+        return Math.max(0, Math.min(state.items.length - 1, insertAt));
+      };
+
+      const updateDropPreview = () => {
+        if (!isDragging || !ghostEl) return;
+        const currentIdx = state.items.findIndex(x => x.id === itemId);
+        const slot = computeDropSlot();
+        const finalIdx = slotToInsertIndex(currentIdx, slot.targetIdx, slot.side);
+
+        clearDropIndicators();
+        hoverTargetIdx = finalIdx;
+        hoverSide = slot.side;
+
+        if (slot.cardEl && finalIdx !== -1 && finalIdx !== currentIdx) {
+          slot.cardEl.classList.add(slot.side === 'after' ? 'drop-target-after' : 'drop-target-before');
+        }
+
+        const badge = ghostEl.querySelector('[data-ghost-pos]');
+        if (badge && finalIdx !== -1) {
+          badge.textContent = finalIdx !== currentIdx ? `#${currentIdx + 1} → #${finalIdx + 1}` : `#${currentIdx + 1}`;
         }
       };
 
@@ -1419,7 +1465,7 @@
               return;
             }
             window.scrollBy({ top: scrollVelocity, behavior: 'instant' });
-            performLiveReorderCheck();
+            updateDropPreview();
           }, 16);
         } else if (scrollVelocity === 0) {
           clearAutoScroll();
@@ -1428,9 +1474,13 @@
 
       const cleanupDrag = (commitChanges) => {
         if (!isDragging) return;
+        const currentIdx = state.items.findIndex(x => x.id === itemId);
+        const finalTargetIdx = hoverTargetIdx;
+
         isDragging = false;
         pointerIdActive = null;
         clearAutoScroll();
+        clearDropIndicators();
 
         window.removeEventListener('pointermove', onWindowPointerMove, { passive: false });
         window.removeEventListener('pointerup', onWindowPointerUp);
@@ -1451,10 +1501,14 @@
           originalCard.classList.remove('dragging');
         }
 
-        if (commitChanges) {
+        if (commitChanges && currentIdx !== -1 && finalTargetIdx !== -1 && finalTargetIdx !== currentIdx) {
+          const [moved] = state.items.splice(currentIdx, 1);
+          state.items.splice(finalTargetIdx, 0, moved);
           syncSavedOrderKeys();
           saveStateToDB(state);
+          showToast(`Przeniesiono na pozycję #${finalTargetIdx + 1}`);
         }
+        hoverTargetIdx = -1;
         render();
       };
 
@@ -1463,7 +1517,7 @@
         currentClientY = clientY;
         updateGhostPosition();
         startAutoScrollIfNeeded();
-        performLiveReorderCheck();
+        updateDropPreview();
       };
 
       const onWindowPointerMove = (e) => {
@@ -1497,14 +1551,14 @@
 
         isDragging = true;
         pointerIdActive = ptrId;
-        startClientY = clientY;
         currentClientY = clientY;
         cardWidth = rect.width;
         cardLeft = rect.left;
         cardOffsetFromPointerY = rect.top - clientY;
-        lastSwapAt = 0;
+        hoverTargetIdx = currentIdx;
 
-        targetCard.style.opacity = '0.18';
+        targetCard.style.opacity = '0.32';
+        targetCard.classList.add('dragging');
 
         ghostEl = document.createElement('div');
         const addrText = targetCard.querySelector('.address-main')?.textContent || 'Adres';
@@ -2093,4 +2147,3 @@
   </script>
 </body>
 </html>
-```[cite: 6]
