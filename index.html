@@ -529,8 +529,6 @@
       background: #0f172a;
     }
 
-
-
     .card.done .order-badge {
       color: var(--green);
       border-color: var(--border-done);
@@ -1067,7 +1065,6 @@
     function cleanFloor(val) {
       const s = cleanCell(val);
       if (!s) return '';
-      // Zamienia "1.0" -> "1", "2.0" -> "2"
       if (/^\d+\.0$/.test(s)) return s.replace('.0', '');
       return s;
     }
@@ -1075,21 +1072,17 @@
     function formatTitleCase(str) {
       const s = cleanCell(str);
       if (!s) return '';
-      // Jeśli całe słowo jest wielkimi literami (np. "SANDOMIERZ", "ENERGETYCZNA"), zamień ładnie na Title Case
       if (s === s.toUpperCase() && s.length > 3) {
         return s.toLowerCase().replace(/(^|\s|-)\S/g, (l) => l.toUpperCase());
       }
-      // Jeśli zaczyna się małą literą (np. "narutowicza"), podnieś pierwszą
       return s.charAt(0).toUpperCase() + s.slice(1);
     }
 
     function normalizePhone(rawPhone) {
       const s = cleanCell(rawPhone);
       if (!s) return '';
-      // Usuń spacje, myślniki, nawiasy
       let digits = s.replace(/[^\d+]/g, '');
       if (!digits) return '';
-      // Jeśli zaczyna się od 48 i ma 11 cyfr (np. 48690949246), dodaj +
       if (/^48\d{9}$/.test(digits)) {
         digits = '+' + digits;
       } else if (/^\d{9}$/.test(digits)) {
@@ -1098,15 +1091,12 @@
       return digits;
     }
 
-    // Działa poprawnie zarówno na iPhone (iOS), jak i na Samsungu (Android)
     function buildSmsHref(phone, messageText) {
       const cleanPhone = normalizePhone(phone);
       if (!cleanPhone) return '#';
       const body = encodeURIComponent(messageText || '');
       const ua = navigator.userAgent || '';
       const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      // Na iOS 8+ działa ?body= (oraz &body=), na Androidzie/Samsungu MUSI być ?body= (nigdy &body= bez ?)
-      // Użycie ?body= jest standardem RFC 5724 i działa na nowoczesnym iOS oraz wszystkich Samsungach/Androidach
       return isIOS ? `sms:${cleanPhone}&body=${body}` : `sms:${cleanPhone}?body=${body}`;
     }
 
@@ -1138,7 +1128,6 @@
     function parseExcelRows(rows) {
       if (!rows || rows.length < 2) return [];
 
-      // Szukamy wiersza nagłówkowego (zwykle wiersz 0)
       let headerRowIdx = 0;
       for (let i = 0; i < Math.min(5, rows.length); i++) {
         const rowStr = rows[i].map(c => cleanCell(c).toLowerCase()).join('|');
@@ -1150,7 +1139,6 @@
 
       const headers = rows[headerRowIdx];
 
-      // Precyzyjne mapowanie kolumn pod surowy plik z cateringu (ignoruje Kod pocztowy przy szukaniu domofonu!)
       const col = {
         brand: findColIndex(headers, ['marka']),
         clientId: findColIndex(headers, ['id klienta', 'id_klienta', 'klient id']),
@@ -1187,7 +1175,6 @@
         const apt = getVal(col.apt);
         const postalCode = getVal(col.postal);
 
-        // Pomijamy puste wiersze bez adresu
         if (!rawStreet && !rawCity) continue;
 
         const city = formatTitleCase(rawCity);
@@ -1201,7 +1188,6 @@
         const note = getVal(col.note);
         const hours = getVal(col.hours) || (getVal(col.fromTime) && getVal(col.toTime) ? `${getVal(col.fromTime)} - ${getVal(col.toTime)}` : '');
 
-        // Klucz grupowania tego samego punktu dostawy (klient + dokładny adres)
         const groupKey = [
           clientId.toLowerCase(),
           postalCode.toLowerCase(),
@@ -1239,7 +1225,6 @@
           existing.totalPackages += 1;
           existing.variantsMap[variant] = (existing.variantsMap[variant] || 0) + 1;
 
-          // Uzupełnij brakujące pola, jeśli w kolejnym wierszu były wypełnione
           if (!existing.intercom && intercom) existing.intercom = intercom;
           if (!existing.floor && floor) existing.floor = floor;
           if (!existing.staircase && staircase) existing.staircase = staircase;
@@ -1338,72 +1323,232 @@
     }
 
     function attachDragHandlers(handleEl, cardEl, itemId) {
-      let startY = 0;
       let isDragging = false;
+      let pointerIdActive = null;
+      let startClientY = 0;
+      let currentClientY = 0;
+      let cardOffsetFromPointerY = 0;
+      let cardWidth = 0;
+      let cardLeft = 0;
+      let ghostEl = null;
+      let autoScrollTimer = null;
+      let scrollVelocity = 0;
+      let lastSwapAt = 0;
 
-      handleEl.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        handleEl.setPointerCapture(e.pointerId);
-        startY = e.clientY;
-        isDragging = true;
-        cardEl.classList.add('dragging');
-        if (navigator.vibrate) navigator.vibrate(15);
-      });
+      const clearAutoScroll = () => {
+        scrollVelocity = 0;
+        if (autoScrollTimer !== null) {
+          clearInterval(autoScrollTimer);
+          autoScrollTimer = null;
+        }
+      };
 
-      handleEl.addEventListener('pointermove', (e) => {
-        if (!isDragging) return;
-        const deltaY = e.clientY - startY;
-        cardEl.style.transform = `translateY(${deltaY}px) scale(1.02)`;
+      const updateGhostPosition = () => {
+        if (!ghostEl) return;
+        const topPx = currentClientY + cardOffsetFromPointerY;
+        ghostEl.style.top = `${topPx}px`;
+      };
 
-        // Sprawdzamy, czy środek przeciąganej karty minął sąsiednią kartę
-        const cards = Array.from(document.querySelectorAll('.card[data-id]'));
+      const performLiveReorderCheck = () => {
+        if (!isDragging || !ghostEl) return;
+        const now = performance.now();
+        if (now - lastSwapAt < 70) return;
+
         const currentIdx = state.items.findIndex(x => x.id === itemId);
         if (currentIdx === -1) return;
 
-        const rect = cardEl.getBoundingClientRect();
-        const midY = rect.top + rect.height / 2;
+        const ghostRect = ghostEl.getBoundingClientRect();
+        const ghostCenterY = ghostRect.top + ghostRect.height * 0.5;
 
-        for (const otherCard of cards) {
-          if (otherCard === cardEl) continue;
-          const oRect = otherCard.getBoundingClientRect();
-          const oMidY = oRect.top + oRect.height / 2;
-          const otherId = otherCard.getAttribute('data-id');
+        const candidateCards = Array.from(document.querySelectorAll('.card[data-id]')).filter(
+          el => el.getAttribute('data-id') !== itemId
+        );
+
+        let bestTargetIdx = -1;
+
+        for (const other of candidateCards) {
+          const otherId = other.getAttribute('data-id');
           const otherIdx = state.items.findIndex(x => x.id === otherId);
-
           if (otherIdx === -1) continue;
 
-          if (currentIdx < otherIdx && midY > oMidY) {
-            // Zamiana w dół
-            const [moved] = state.items.splice(currentIdx, 1);
-            state.items.splice(otherIdx, 0, moved);
-            startY = e.clientY;
-            cardEl.style.transform = 'scale(1.02)';
-            render(itemId);
-            break;
-          } else if (currentIdx > otherIdx && midY < oMidY) {
-            // Zamiana w górę
-            const [moved] = state.items.splice(currentIdx, 1);
-            state.items.splice(otherIdx, 0, moved);
-            startY = e.clientY;
-            cardEl.style.transform = 'scale(1.02)';
-            render(itemId);
-            break;
+          const rect = other.getBoundingClientRect();
+          if (currentIdx < otherIdx) {
+            const reachedDown = currentClientY >= rect.top + rect.height * 0.25 || ghostCenterY >= rect.top + rect.height * 0.35;
+            if (reachedDown && (bestTargetIdx === -1 || otherIdx > bestTargetIdx)) {
+              bestTargetIdx = otherIdx;
+            }
+          } else if (currentIdx > otherIdx) {
+            const reachedUp = currentClientY <= rect.bottom - rect.height * 0.25 || ghostCenterY <= rect.bottom - rect.height * 0.35;
+            if (reachedUp && (bestTargetIdx === -1 || otherIdx < bestTargetIdx)) {
+              bestTargetIdx = otherIdx;
+            }
           }
         }
-      });
 
-      const endDrag = () => {
+        if (bestTargetIdx !== -1 && bestTargetIdx !== currentIdx) {
+          const [moved] = state.items.splice(currentIdx, 1);
+          state.items.splice(bestTargetIdx, 0, moved);
+          lastSwapAt = now;
+          render(itemId);
+          const badge = ghostEl.querySelector('[data-ghost-pos]');
+          if (badge) badge.textContent = `#${bestTargetIdx + 1}`;
+          if (navigator.vibrate) navigator.vibrate(10);
+        }
+      };
+
+      const startAutoScrollIfNeeded = () => {
+        const topbar = document.querySelector('.topbar');
+        const minTop = topbar ? topbar.getBoundingClientRect().bottom + 12 : 110;
+        const maxBottom = window.innerHeight - 80;
+        const zoneSize = 95;
+
+        let desiredVel = 0;
+        if (currentClientY < minTop + zoneSize) {
+          const factor = Math.min(1, Math.max(0.2, (minTop + zoneSize - currentClientY) / zoneSize));
+          desiredVel = -Math.round(5 + factor * 15);
+        } else if (currentClientY > maxBottom - zoneSize) {
+          const factor = Math.min(1, Math.max(0.2, (currentClientY - (maxBottom - zoneSize)) / zoneSize));
+          desiredVel = Math.round(5 + factor * 15);
+        }
+
+        scrollVelocity = desiredVel;
+        if (scrollVelocity !== 0 && autoScrollTimer === null) {
+          autoScrollTimer = setInterval(() => {
+            if (!isDragging || scrollVelocity === 0) {
+              clearAutoScroll();
+              return;
+            }
+            window.scrollBy({ top: scrollVelocity, behavior: 'instant' });
+            performLiveReorderCheck();
+          }, 16);
+        } else if (scrollVelocity === 0) {
+          clearAutoScroll();
+        }
+      };
+
+      const cleanupDrag = (commitChanges) => {
         if (!isDragging) return;
         isDragging = false;
-        cardEl.classList.remove('dragging');
-        cardEl.style.transform = '';
-        syncSavedOrderKeys();
-        saveStateToDB(state);
+        pointerIdActive = null;
+        clearAutoScroll();
+
+        window.removeEventListener('pointermove', onWindowPointerMove, { passive: false });
+        window.removeEventListener('pointerup', onWindowPointerUp);
+        window.removeEventListener('pointercancel', onWindowPointerCancel);
+        window.removeEventListener('touchmove', onWindowTouchMove, { passive: false });
+        window.removeEventListener('touchend', onWindowPointerUp);
+        window.removeEventListener('touchcancel', onWindowPointerCancel);
+
+        if (ghostEl && ghostEl.parentNode) {
+          ghostEl.parentNode.removeChild(ghostEl);
+        }
+        ghostEl = null;
+
+        const originalCard = document.querySelector(`.card[data-id="${CSS.escape(itemId)}"]`) || cardEl;
+        if (originalCard) {
+          originalCard.style.opacity = '';
+          originalCard.style.visibility = '';
+          originalCard.classList.remove('dragging');
+        }
+
+        if (commitChanges) {
+          syncSavedOrderKeys();
+          saveStateToDB(state);
+        }
         render();
       };
 
-      handleEl.addEventListener('pointerup', endDrag);
-      handleEl.addEventListener('pointercancel', endDrag);
+      const handleMoveToY = (clientY) => {
+        if (!isDragging) return;
+        currentClientY = clientY;
+        updateGhostPosition();
+        startAutoScrollIfNeeded();
+        performLiveReorderCheck();
+      };
+
+      const onWindowPointerMove = (e) => {
+        if (!isDragging) return;
+        if (pointerIdActive !== null && e.pointerId !== undefined && e.pointerId !== pointerIdActive) return;
+        e.preventDefault();
+        handleMoveToY(e.clientY);
+      };
+
+      const onWindowTouchMove = (e) => {
+        if (!isDragging || !e.touches || e.touches.length === 0) return;
+        e.preventDefault();
+        handleMoveToY(e.touches[0].clientY);
+      };
+
+      const onWindowPointerUp = () => {
+        cleanupDrag(true);
+      };
+
+      const onWindowPointerCancel = () => {
+        cleanupDrag(true);
+      };
+
+      const beginDrag = (clientY, ptrId = null) => {
+        if (isDragging) cleanupDrag(false);
+        const targetCard = document.querySelector(`.card[data-id="${CSS.escape(itemId)}"]`) || cardEl;
+        if (!targetCard) return;
+
+        const rect = targetCard.getBoundingClientRect();
+        const currentIdx = state.items.findIndex(x => x.id === itemId);
+
+        isDragging = true;
+        pointerIdActive = ptrId;
+        startClientY = clientY;
+        currentClientY = clientY;
+        cardWidth = rect.width;
+        cardLeft = rect.left;
+        cardOffsetFromPointerY = rect.top - clientY;
+        lastSwapAt = 0;
+
+        targetCard.style.opacity = '0.18';
+
+        ghostEl = document.createElement('div');
+        const addrText = targetCard.querySelector('.address-main')?.textContent || 'Adres';
+        const cityText = targetCard.querySelector('.address-city')?.textContent || '';
+        ghostEl.style.cssText = `
+          position: fixed;
+          left: ${cardLeft}px;
+          top: ${rect.top}px;
+          width: ${cardWidth}px;
+          z-index: 200;
+          pointer-events: none;
+          background: #1e293b;
+          border: 2px solid #38bdf8;
+          border-radius: 16px;
+          padding: 12px 14px;
+          box-shadow: 0 18px 40px rgba(0, 0, 0, 0.8);
+          transform: scale(1.03);
+          color: #f8fafc;
+        `;
+        ghostEl.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+            <span style="background:#0284c7;color:#fff;font-weight:900;font-size:13px;padding:3px 9px;border-radius:8px;" data-ghost-pos>#${currentIdx + 1}</span>
+            <span style="font-size:12px;color:#7dd3fc;font-weight:700;">Przesuwanie adresu…</span>
+          </div>
+          <div style="font-size:17px;font-weight:800;line-height:1.25;">${escapeHtml(addrText)}</div>
+          <div style="font-size:12.5px;color:#94a3b8;margin-top:2px;">${escapeHtml(cityText)}</div>
+        `;
+        document.body.appendChild(ghostEl);
+
+        if (navigator.vibrate) navigator.vibrate(15);
+
+        window.addEventListener('pointermove', onWindowPointerMove, { passive: false });
+        window.addEventListener('pointerup', onWindowPointerUp);
+        window.addEventListener('pointercancel', onWindowPointerCancel);
+        window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
+        window.addEventListener('touchend', onWindowPointerUp);
+        window.addEventListener('touchcancel', onWindowPointerCancel);
+      };
+
+      handleEl.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        beginDrag(e.clientY, e.pointerId);
+      });
     }
 
     // ==========================================
@@ -1545,7 +1690,6 @@
         </div>
       `;
 
-      // Events
       const handleEl = card.querySelector('.drag-handle');
       attachDragHandlers(handleEl, card, item.id);
 
@@ -1689,7 +1833,6 @@
         return;
       }
 
-      // W widoku "Wszystkie" pokazujemy najpierw punkty do zrobienia, a na dole dostarczone
       if (filterStatus === 'all') {
         const todoList = filteredWithIndex.filter(x => !x.item.done);
         const doneList = filteredWithIndex.filter(x => x.item.done);
@@ -1950,3 +2093,4 @@
   </script>
 </body>
 </html>
+```[cite: 6]
