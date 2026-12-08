@@ -242,22 +242,76 @@
       color: #fff;
     }
 
-    /* Drawer / Tools Panel */
-    .tools-panel {
+    /* Dedicated Full-Screen Options View */
+    .options-screen {
       display: none;
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      padding: 12px;
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: var(--bg);
+      overflow-y: auto;
+      padding: calc(14px + var(--safe-top)) 14px calc(32px + var(--safe-bottom)) 14px;
     }
 
-    .tools-panel.open {
+    .options-screen.open {
       display: block;
+    }
+
+    .options-inner {
+      max-width: 680px;
+      margin: 0 auto;
+    }
+
+    .options-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .options-title {
+      font-size: 20px;
+      font-weight: 900;
+      margin: 0;
+      color: #fff;
+    }
+
+    .btn-back-route {
+      background: var(--surface-2);
+      border: 1px solid var(--accent);
+      color: #fff;
+      border-radius: 12px;
+      padding: 9px 14px;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .options-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .options-section-title {
+      font-size: 12px;
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--accent);
+      margin: 0 0 10px 0;
     }
 
     .tools-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
+      gap: 10px;
     }
 
     .tool-btn {
@@ -265,15 +319,16 @@
       border: 1px solid var(--border);
       color: var(--text);
       border-radius: 12px;
-      padding: 11px 10px;
-      font-size: 13.5px;
+      padding: 13px 12px;
+      font-size: 14px;
       font-weight: 700;
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 7px;
       cursor: pointer;
       text-align: center;
+      min-height: 48px;
     }
 
     .tool-btn.primary {
@@ -281,45 +336,46 @@
       border-color: #38bdf8;
       grid-column: span 2;
       font-size: 15px;
-      padding: 13px;
+      padding: 14px;
     }
 
     .tool-btn.success {
-      background: rgba(16, 185, 129, 0.16);
-      border-color: rgba(16, 185, 129, 0.45);
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(16, 185, 129, 0.55);
       color: #6ee7b7;
+      grid-column: span 2;
     }
 
     .tool-btn.danger {
-      background: rgba(239, 68, 68, 0.14);
-      border-color: rgba(239, 68, 68, 0.4);
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.48);
       color: #fca5a5;
+      grid-column: span 2;
     }
 
     .sms-template-box {
-      margin-top: 10px;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 8px 10px;
+      padding: 10px 12px;
     }
 
     .sms-template-box label {
       display: block;
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--text-muted);
       font-weight: 700;
-      margin-bottom: 4px;
+      margin-bottom: 6px;
     }
 
     .sms-template-box input {
       width: 100%;
-      background: var(--surface);
+      background: var(--surface-2);
       border: 1px solid var(--border);
       color: var(--text);
-      border-radius: 8px;
-      padding: 7px 9px;
-      font-size: 13.5px;
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 14px;
     }
 
     /* Main List Container */
@@ -438,6 +494,42 @@
       padding: 4px 9px;
       border-radius: 8px;
     }
+
+    .order-input-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px 6px;
+    }
+
+    .order-input-wrap .ord-lbl {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .order-num-input {
+      width: 44px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 800;
+      text-align: center;
+      border-radius: 6px;
+      padding: 2px 4px;
+    }
+
+    .order-num-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      background: #0f172a;
+    }
+
+
 
     .card.done .order-badge {
       color: var(--green);
@@ -825,18 +917,38 @@
     </div>
   </header>
 
-  <!-- Expandable Tools Drawer -->
-  <section class="tools-panel" id="toolsPanel">
-    <div class="tools-grid">
-      <button class="tool-btn primary" id="importExcelBtn" type="button">📂 Wgraj surowy Excel (.xlsx / .csv)</button>
-      <button class="tool-btn success" id="exportReportBtn" type="button">📄 Raport dnia (HTML)</button>
-      <button class="tool-btn" id="exportJsonBtn" type="button">💾 Kopia JSON</button>
-      <button class="tool-btn" id="importJsonBtn" type="button">📥 Wczytaj JSON</button>
-      <button class="tool-btn danger" id="clearDayBtn" type="button">🗑️ Wyczyść dzień</button>
-    </div>
-    <div class="sms-template-box">
-      <label for="smsTemplateInput">Treść SMS-a (działa na iPhone i Samsungu):</label>
-      <input type="text" id="smsTemplateInput" value="Dzień dobry, catering dietetyczny został dostarczony pod wskazany adres. Smacznego!" />
+  <!-- Dedicated Options Screen -->
+  <section class="options-screen" id="toolsPanel" aria-label="Opcje aplikacji">
+    <div class="options-inner">
+      <div class="options-header">
+        <h2 class="options-title">⚙️ Opcje i narzędzia</h2>
+        <button class="btn-back-route" id="closeToolsBtn" type="button">← Wróć do trasy</button>
+      </div>
+
+      <div class="options-section">
+        <div class="options-section-title">Trasa i raporty</div>
+        <div class="tools-grid">
+          <button class="tool-btn primary" id="importExcelBtn" type="button">📂 Wgraj surowy Excel (.xlsx / .csv)</button>
+          <button class="tool-btn success" id="exportReportBtn" type="button">📄 Utwórz i pobierz raport dnia (HTML)</button>
+        </div>
+      </div>
+
+      <div class="options-section">
+        <div class="options-section-title">Kopia zapasowa i czyszczenie</div>
+        <div class="tools-grid">
+          <button class="tool-btn" id="exportJsonBtn" type="button">💾 Zapisz kopię JSON</button>
+          <button class="tool-btn" id="importJsonBtn" type="button">📥 Wczytaj kopię JSON</button>
+          <button class="tool-btn danger" id="clearDayBtn" type="button">🗑️ Wyczyść całą trasę i zdjęcia</button>
+        </div>
+      </div>
+
+      <div class="options-section">
+        <div class="options-section-title">Wiadomość SMS</div>
+        <div class="sms-template-box">
+          <label for="smsTemplateInput">Treść SMS-a (działa na iPhone i Samsungu):</label>
+          <input type="text" id="smsTemplateInput" value="Dzień dobry, catering dietetyczny został dostarczony pod wskazany adres. Smacznego!" />
+        </div>
+      </div>
     </div>
   </section>
 
@@ -912,7 +1024,8 @@
     let state = {
       routeName: 'Moja Trasa',
       smsTemplate: 'Dzień dobry, catering dietetyczny został dostarczony pod wskazany adres. Smacznego!',
-      items: []
+      items: [],
+      savedOrderKeys: []
     };
 
     let filterStatus = 'all'; // 'all' | 'todo' | 'done'
@@ -992,6 +1105,8 @@
       const body = encodeURIComponent(messageText || '');
       const ua = navigator.userAgent || '';
       const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      // Na iOS 8+ działa ?body= (oraz &body=), na Androidzie/Samsungu MUSI być ?body= (nigdy &body= bez ?)
+      // Użycie ?body= jest standardem RFC 5724 i działa na nowoczesnym iOS oraz wszystkich Samsungach/Androidach
       return isIOS ? `sms:${cleanPhone}&body=${body}` : `sms:${cleanPhone}?body=${body}`;
     }
 
@@ -1140,6 +1255,36 @@
       return Array.from(groupedMap.values());
     }
 
+    function getStopOrderKey(item) {
+      if (!item) return '';
+      if (item.clientId) {
+        return `id:${String(item.clientId).trim().toLowerCase()}|${String(item.street || '').trim().toLowerCase()}|${String(item.building || '').trim().toLowerCase()}|${String(item.apt || '').trim().toLowerCase()}`;
+      }
+      return `addr:${String(item.city || '').trim().toLowerCase()}|${String(item.street || '').trim().toLowerCase()}|${String(item.building || '').trim().toLowerCase()}|${String(item.apt || '').trim().toLowerCase()}`;
+    }
+
+    function applySavedOrderToItems(newItems, savedKeys) {
+      if (!Array.isArray(savedKeys) || savedKeys.length === 0 || !Array.isArray(newItems) || newItems.length < 2) {
+        return newItems;
+      }
+      const rankMap = new Map();
+      savedKeys.forEach((k, idx) => {
+        if (k && !rankMap.has(k)) rankMap.set(k, idx);
+      });
+
+      return newItems
+        .map((item, origIdx) => {
+          const key = getStopOrderKey(item);
+          const rank = rankMap.has(key) ? rankMap.get(key) : Number.MAX_SAFE_INTEGER;
+          return { item, rank, origIdx };
+        })
+        .sort((a, b) => {
+          if (a.rank !== b.rank) return a.rank - b.rank;
+          return a.origIdx - b.origIdx;
+        })
+        .map(x => x.item);
+    }
+
     // ==========================================
     // 5. Image Compression (lekki rozmiar ~50-80 KB, dobra ostrość)
     // ==========================================
@@ -1179,10 +1324,15 @@
     // ==========================================
     // 6. Drag & Drop Touch Reordering + Arrows
     // ==========================================
+    function syncSavedOrderKeys() {
+      state.savedOrderKeys = state.items.map(getStopOrderKey).filter(Boolean);
+    }
+
     function moveItemInArray(fromIndex, toIndex) {
       if (toIndex < 0 || toIndex >= state.items.length || fromIndex === toIndex) return;
       const [moved] = state.items.splice(fromIndex, 1);
       state.items.splice(toIndex, 0, moved);
+      syncSavedOrderKeys();
       saveStateToDB(state);
       render();
     }
@@ -1205,6 +1355,7 @@
         const deltaY = e.clientY - startY;
         cardEl.style.transform = `translateY(${deltaY}px) scale(1.02)`;
 
+        // Sprawdzamy, czy środek przeciąganej karty minął sąsiednią kartę
         const cards = Array.from(document.querySelectorAll('.card[data-id]'));
         const currentIdx = state.items.findIndex(x => x.id === itemId);
         if (currentIdx === -1) return;
@@ -1222,6 +1373,7 @@
           if (otherIdx === -1) continue;
 
           if (currentIdx < otherIdx && midY > oMidY) {
+            // Zamiana w dół
             const [moved] = state.items.splice(currentIdx, 1);
             state.items.splice(otherIdx, 0, moved);
             startY = e.clientY;
@@ -1229,6 +1381,7 @@
             render(itemId);
             break;
           } else if (currentIdx > otherIdx && midY < oMidY) {
+            // Zamiana w górę
             const [moved] = state.items.splice(currentIdx, 1);
             state.items.splice(otherIdx, 0, moved);
             startY = e.clientY;
@@ -1244,6 +1397,7 @@
         isDragging = false;
         cardEl.classList.remove('dragging');
         cardEl.style.transform = '';
+        syncSavedOrderKeys();
         saveStateToDB(state);
         render();
       };
@@ -1310,7 +1464,19 @@
         <div class="card-header">
           <div class="card-left-meta">
             <div class="drag-handle" title="Przytrzymaj i przesuń">☰</div>
-            <span class="order-badge">#${globalIndex + 1}</span>
+            <label class="order-input-wrap" title="Wpisz numer pozycji i zatwierdź">
+              <span class="ord-lbl">Nr</span>
+              <input
+                type="number"
+                inputmode="numeric"
+                min="1"
+                max="${state.items.length}"
+                class="order-num-input"
+                data-order-input
+                value="${globalIndex + 1}"
+                aria-label="Numer pozycji na trasie"
+              />
+            </label>
             ${item.totalPackages > 1 ? `<span class="qty-badge">${item.totalPackages}x ZESTAW</span>` : ''}
             ${item.zone ? `<span class="zone-badge">${escapeHtml(item.zone)}</span>` : ''}
             ${item.hours ? `<span class="time-badge">🕒 ${escapeHtml(item.hours)}</span>` : ''}
@@ -1379,8 +1545,34 @@
         </div>
       `;
 
+      // Events
       const handleEl = card.querySelector('.drag-handle');
       attachDragHandlers(handleEl, card, item.id);
+
+      const orderInputEl = card.querySelector('[data-order-input]');
+      if (orderInputEl) {
+        const commitOrderInput = () => {
+          const parsedNum = parseInt(orderInputEl.value, 10);
+          if (Number.isNaN(parsedNum)) {
+            orderInputEl.value = globalIndex + 1;
+            return;
+          }
+          const clampedTarget = Math.max(1, Math.min(state.items.length, parsedNum)) - 1;
+          if (clampedTarget !== globalIndex) {
+            moveItemInArray(globalIndex, clampedTarget);
+            showToast(`Przeniesiono na pozycję #${clampedTarget + 1}`);
+          } else {
+            orderInputEl.value = globalIndex + 1;
+          }
+        };
+        orderInputEl.addEventListener('change', commitOrderInput);
+        orderInputEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            orderInputEl.blur();
+          }
+        });
+      }
 
       card.querySelector('[data-move="up"]').addEventListener('click', () => {
         moveItemInArray(globalIndex, globalIndex - 1);
@@ -1497,6 +1689,7 @@
         return;
       }
 
+      // W widoku "Wszystkie" pokazujemy najpierw punkty do zrobienia, a na dole dostarczone
       if (filterStatus === 'all') {
         const todoList = filteredWithIndex.filter(x => !x.item.done);
         const doneList = filteredWithIndex.filter(x => x.item.done);
@@ -1588,8 +1781,21 @@
     // ==========================================
     // 9. Event Listeners & Init
     // ==========================================
+    function setToolsOpen(isOpen) {
+      const panel = document.getElementById('toolsPanel');
+      const btn = document.getElementById('toggleToolsBtn');
+      panel.classList.toggle('open', isOpen);
+      btn.style.borderColor = isOpen ? 'var(--accent)' : '';
+      btn.style.background = isOpen ? 'var(--accent-strong)' : '';
+    }
+
     document.getElementById('toggleToolsBtn').addEventListener('click', () => {
-      document.getElementById('toolsPanel').classList.toggle('open');
+      const isCurrentlyOpen = document.getElementById('toolsPanel').classList.contains('open');
+      setToolsOpen(!isCurrentlyOpen);
+    });
+
+    document.getElementById('closeToolsBtn').addEventListener('click', () => {
+      setToolsOpen(false);
     });
 
     document.getElementById('routeNameInput').addEventListener('input', (e) => {
@@ -1641,13 +1847,13 @@
             return;
           }
 
-          state.items = parsed;
+          state.items = applySavedOrderToItems(parsed, state.savedOrderKeys);
           const cleanFileName = file.name.replace(/\.[^/.]+$/, '');
           if (cleanFileName) state.routeName = cleanFileName;
           filterZone = 'ALL';
           filterStatus = 'all';
           saveStateToDB(state);
-          document.getElementById('toolsPanel').classList.remove('open');
+          setToolsOpen(false);
           render();
           showToast(`Wczytano ${parsed.length} punktów dostawy`);
         } catch (err) {
@@ -1698,7 +1904,7 @@
           if (loaded && Array.isArray(loaded.items)) {
             state = loaded;
             await saveStateToDB(state);
-            document.getElementById('toolsPanel').classList.remove('open');
+            setToolsOpen(false);
             render();
             showToast('Przywrócono stan z pliku JSON');
           } else {
@@ -1718,7 +1924,7 @@
       filterZone = 'ALL';
       filterStatus = 'all';
       await saveStateToDB(state);
-      document.getElementById('toolsPanel').classList.remove('open');
+      setToolsOpen(false);
       render();
       showToast('Wyczyszczono dane dnia');
     });
